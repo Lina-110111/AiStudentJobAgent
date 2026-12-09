@@ -36,9 +36,13 @@ upload/
 
 # ---------- 环境与密钥（严禁提交）----------
 .env
+.env.*
+!.env.example
 .env.local
 .env.*.local
 application-local.yml
+application-*.local.yml
+application-*.secret.yml
 *.pem
 *.key
 
