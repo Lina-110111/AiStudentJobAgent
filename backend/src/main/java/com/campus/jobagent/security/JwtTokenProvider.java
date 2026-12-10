@@ -2,6 +2,7 @@ package com.campus.jobagent.security;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
+import io.jsonwebtoken.JwtBuilder;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Value;
@@ -42,20 +43,63 @@ public class JwtTokenProvider {
 
     public String generateToken(Long userId, String username, String roleCode,
                                 List<String> permissions) {
+        List<String> roleCodes = StringUtils.hasText(roleCode)
+                ? List.of(roleCode)
+                : List.of();
+        return buildToken(userId, username, roleCode, roleCodes, permissions, null);
+    }
+
+    public String generateTokenWithJti(Long userId, String username,
+                                       List<String> roleCodes, String jti) {
+        if (userId == null || userId <= 0) {
+            throw new IllegalArgumentException("用户 ID 不能为空");
+        }
+        if (!StringUtils.hasText(username)) {
+            throw new IllegalArgumentException("用户名不能为空");
+        }
+        if (roleCodes == null || roleCodes.isEmpty()) {
+            throw new IllegalArgumentException("用户至少需要一个角色");
+        }
+        if (!StringUtils.hasText(jti) || jti.length() > 128) {
+            throw new IllegalArgumentException("JWT ID 不能为空或过长");
+        }
+        List<String> safeRoleCodes = roleCodes.stream()
+                .filter(StringUtils::hasText)
+                .distinct()
+                .toList();
+        if (safeRoleCodes.isEmpty()) {
+            throw new IllegalArgumentException("用户至少需要一个有效角色");
+        }
+        return buildToken(
+                userId,
+                username,
+                safeRoleCodes.get(0),
+                safeRoleCodes,
+                List.of(),
+                jti);
+    }
+
+    private String buildToken(Long userId, String username, String roleCode,
+                              List<String> roleCodes, List<String> permissions,
+                              String jti) {
         if (secretKey == null) {
             throw new IllegalStateException("JWT_SECRET 尚未配置，不能签发令牌");
         }
         Instant now = Instant.now();
-        return Jwts.builder()
+        JwtBuilder builder = Jwts.builder()
                 .issuer(issuer)
                 .subject(username)
                 .claim("userId", userId)
                 .claim("roleCode", roleCode)
+                .claim("roles", roleCodes == null ? List.of() : roleCodes)
                 .claim("permissions", permissions == null ? List.of() : permissions)
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plus(expireMinutes, ChronoUnit.MINUTES)))
-                .signWith(secretKey, Jwts.SIG.HS256)
-                .compact();
+                .signWith(secretKey, Jwts.SIG.HS256);
+        if (StringUtils.hasText(jti)) {
+            builder.id(jti);
+        }
+        return builder.compact();
     }
 
     public boolean validate(String token) {
@@ -82,10 +126,19 @@ public class JwtTokenProvider {
     public JwtPrincipal toPrincipal(Claims claims) {
         Number userId = claims.get("userId", Number.class);
         String roleCode = claims.get("roleCode", String.class);
+        List<?> values = claims.get("roles", List.class);
+        List<String> roleCodes = values == null
+                ? List.of()
+                : values.stream().map(String::valueOf).toList();
+        if (roleCodes.isEmpty() && StringUtils.hasText(roleCode)) {
+            roleCodes = List.of(roleCode);
+        }
         return new JwtPrincipal(
                 userId == null ? null : userId.longValue(),
                 claims.getSubject(),
-                roleCode);
+                roleCode,
+                roleCodes,
+                claims.getId());
     }
 
     public List<String> getPermissions(Claims claims) {

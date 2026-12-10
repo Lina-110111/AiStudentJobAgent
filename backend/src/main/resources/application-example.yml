@@ -8,6 +8,8 @@ spring:
     password: ${DB_PASSWORD}
 
 app:
+  security:
+    hmac-secret: ${APP_SECURITY_HMAC_SECRET}
   jwt:
     secret: ${JWT_SECRET}
     expire-minutes: 720
