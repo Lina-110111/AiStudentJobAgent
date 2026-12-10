@@ -18,4 +18,18 @@ public interface SysUserRoleMapper extends BaseMapper<SysUserRole> {
             ORDER BY role_id
             """)
     List<Long> selectRoleIdsByUserId(@Param("userId") Long userId);
+
+    @Select("""
+            <script>
+            SELECT *
+            FROM sys_user_role
+            WHERE user_id IN
+            <foreach collection="userIds" item="userId"
+                     open="(" separator="," close=")">
+              #{userId}
+            </foreach>
+            ORDER BY user_id, role_id
+            </script>
+            """)
+    List<SysUserRole> selectByUserIds(@Param("userIds") List<Long> userIds);
 }

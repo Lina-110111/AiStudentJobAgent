@@ -24,6 +24,12 @@ client.interceptors.response.use(
   (error) => {
     if (error.response?.status === 401) {
       clearToken()
+      if (window.location.pathname !== '/login') {
+        const redirect = `${window.location.pathname}${window.location.search}`
+        window.location.replace(
+          `/login?redirect=${encodeURIComponent(redirect)}`
+        )
+      }
     }
     const message =
       error.response?.data?.message ||
