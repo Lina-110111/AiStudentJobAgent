@@ -6,6 +6,7 @@
 2. `02-create-tables.sql`
 3. `03-init-basic-data.sql`
 4. `04-auth-rbac.sql`
+5. `05-user-management-permissions.sql`
 
 ## DBeaver 执行步骤
 
@@ -16,6 +17,7 @@
 5. 检查 `sys_role` 中存在四个固定角色。
 6. 执行 `04-auth-rbac.sql` 前，先检查 `sys_user.email` 是否存在重复的非空值（包括空字符串）。
 7. 执行 `04-auth-rbac.sql` 后，确认新增 7 张用户与认证相关表及权限种子数据。
+8. 执行 `05-user-management-permissions.sql` 后，确认用户编辑、密码重置和用户日志权限已写入。
 
 `03-init-basic-data.sql` 中的“演示院系”“演示班级”“演示企业”均为明确标注的占位数据。本阶段没有初始化任何用户、密码或真实组织数据。
 

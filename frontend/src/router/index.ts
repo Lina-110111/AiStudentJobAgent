@@ -1,15 +1,63 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 
+import { useAuthStore } from '@/stores/auth'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    title?: string
+    public?: boolean
+    requiresAuth?: boolean
+    permission?: string
+  }
+}
+
 const routes: RouteRecordRaw[] = [
+  {
+    path: '/login',
+    name: 'login',
+    component: () => import('@/views/auth/LoginView.vue'),
+    meta: { title: '登录', public: true }
+  },
+  {
+    path: '/register',
+    name: 'register',
+    component: () => import('@/views/auth/RegisterView.vue'),
+    meta: { title: '学生注册', public: true }
+  },
   {
     path: '/',
     component: () => import('@/layouts/AppLayout.vue'),
+    meta: { requiresAuth: true },
     children: [
       {
         path: '',
         name: 'home',
         component: () => import('@/views/HomeView.vue'),
-        meta: { title: '项目概览' }
+        meta: { title: '项目概览', permission: 'page.home' }
+      },
+      {
+        path: 'profile',
+        name: 'profile',
+        component: () => import('@/views/user/ProfileView.vue'),
+        meta: { title: '个人资料', permission: 'page.user.profile' }
+      },
+      {
+        path: 'admin/users',
+        name: 'user-management',
+        component: () => import('@/views/user/UserManagementView.vue'),
+        meta: { title: '用户管理', permission: 'page.user.management' }
+      },
+      {
+        path: 'admin/roles',
+        name: 'role-management',
+        component: () => import('@/views/role/RoleManagementView.vue'),
+        meta: { title: '角色与权限', permission: 'page.role.management' }
+      },
+      {
+        path: '403',
+        name: 'forbidden',
+        component: () => import('@/views/error/ForbiddenView.vue'),
+        meta: { title: '无权访问' }
       }
     ]
   },
@@ -22,6 +70,48 @@ const routes: RouteRecordRaw[] = [
 const router = createRouter({
   history: createWebHistory(),
   routes
+})
+
+router.beforeEach(async (to) => {
+  const authStore = useAuthStore()
+
+  if (to.meta.public) {
+    if (!authStore.isLoggedIn) {
+      return true
+    }
+    const valid = await authStore.ensureUser()
+    if (!valid) {
+      return true
+    }
+    if (authStore.user?.mustChangePassword) {
+      return { name: 'profile' }
+    }
+    return { name: 'home' }
+  }
+
+  if (!authStore.isLoggedIn) {
+    return {
+      name: 'login',
+      query: { redirect: to.fullPath }
+    }
+  }
+
+  const valid = await authStore.ensureUser()
+  if (!valid) {
+    return {
+      name: 'login',
+      query: { redirect: to.fullPath }
+    }
+  }
+
+  if (authStore.user?.mustChangePassword && to.name !== 'profile') {
+    return { name: 'profile' }
+  }
+
+  if (to.meta.permission && !authStore.hasPermission(to.meta.permission)) {
+    return { name: 'forbidden' }
+  }
+  return true
 })
 
 router.afterEach((to) => {
