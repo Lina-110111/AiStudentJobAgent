@@ -1,0 +1,125 @@
+export type InterviewSceneType = 'TECH' | 'MANAGEMENT' | 'COMPREHENSIVE'
+
+export type InterviewStatus = 'IN_PROGRESS' | 'FINISHED' | 'ABORTED'
+
+export type EvaluationSourceType = 'AI' | 'RULE' | 'HYBRID'
+
+export interface InterviewSession {
+  id: number
+  sceneType: InterviewSceneType
+  position: string | null
+  status: InterviewStatus
+  questionCount: number
+  startedAt: string | null
+  finishedAt: string | null
+  createdAt: string | null
+}
+
+export interface InterviewQuestion {
+  id: number
+  questionOrder: number
+  questionContent: string
+  answered: boolean
+  answerContent: string | null
+}
+
+export interface InterviewAnswer {
+  id: number
+  questionId: number
+  answerContent: string
+  createdAt: string | null
+}
+
+export interface InterviewEvaluation {
+  evaluationId: number
+  answerId: number
+  logicScore: number
+  completenessScore: number
+  expressionScore: number
+  totalScore: number
+  evaluation: string | null
+  suggestions: string | null
+  sourceType: EvaluationSourceType
+  modelName: string | null
+}
+
+export interface QuestionReportItem {
+  questionId: number
+  questionOrder: number
+  questionContent: string
+  answerContent: string | null
+  logicScore: number | null
+  completenessScore: number | null
+  expressionScore: number | null
+  totalScore: number | null
+  evaluation: string | null
+  suggestions: string | null
+  sourceType: string | null
+}
+
+export interface InterviewReport {
+  sessionId: number
+  sceneType: InterviewSceneType
+  position: string | null
+  status: InterviewStatus
+  questionCount: number
+  answeredCount: number
+  evaluatedCount: number
+  logicScore: number | null
+  completenessScore: number | null
+  expressionScore: number | null
+  totalScore: number | null
+  suggestions: string[]
+  questions: QuestionReportItem[]
+  startedAt: string | null
+  finishedAt: string | null
+}
+
+export interface InterviewSessionListItem {
+  id: number
+  sceneType: InterviewSceneType
+  position: string | null
+  status: InterviewStatus
+  questionCount: number
+  totalScore: number | null
+  createdAt: string | null
+  finishedAt: string | null
+}
+
+export interface CreateInterviewPayload {
+  sceneType: InterviewSceneType
+  position: string | null
+  questionCount: number
+}
+
+export interface InterviewQueryParams {
+  page?: number
+  size?: number
+  status?: string
+  sceneType?: string
+}
+
+export const INTERVIEW_SCENE_OPTIONS: Array<{
+  value: InterviewSceneType
+  label: string
+  description: string
+}> = [
+  { value: 'TECH', label: '技术岗', description: '考察专业知识、项目经验与技术问题解决能力' },
+  { value: 'MANAGEMENT', label: '管理岗', description: '考察团队协作、组织协调与管理能力' },
+  { value: 'COMPREHENSIVE', label: '综合素质', description: '考察自我介绍、沟通表达与应变能力' }
+]
+
+export const INTERVIEW_SCENE_LABELS: Record<InterviewSceneType, string> = {
+  TECH: '技术岗',
+  MANAGEMENT: '管理岗',
+  COMPREHENSIVE: '综合素质'
+}
+
+export const INTERVIEW_STATUS_OPTIONS: Record<
+  InterviewStatus,
+  { label: string; type: 'success' | 'info' | 'warning' | 'danger' }
+> = {
+  IN_PROGRESS: { label: '进行中', type: 'warning' },
+  FINISHED: { label: '已完成', type: 'success' },
+  ABORTED: { label: '已终止', type: 'info' }
+}
