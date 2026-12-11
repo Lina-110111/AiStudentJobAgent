@@ -7,7 +7,11 @@ import {
   Document,
   HomeFilled,
   Lock,
+  Notebook,
   Setting,
+  Star,
+  Suitcase,
+  Tickets,
   UserFilled
 } from '@element-plus/icons-vue'
 import { ElContainer, ElMain } from 'element-plus'
@@ -48,6 +52,30 @@ const menuCandidates: PermissionMenuItem[] = [
     label: '岗位申请',
     icon: UserFilled,
     permission: 'page.job.applications'
+  },
+  {
+    index: '/internship/my',
+    label: '我的实习',
+    icon: Suitcase,
+    permission: 'page.internship.my'
+  },
+  {
+    index: '/internship/approval',
+    label: '实习审批',
+    icon: Tickets,
+    permission: 'page.internship.approval'
+  },
+  {
+    index: '/internship/logs',
+    label: '实习日志',
+    icon: Notebook,
+    permission: 'page.internship.log'
+  },
+  {
+    index: '/internship/evaluation',
+    label: '三方评价',
+    icon: Star,
+    permission: 'page.internship.evaluation'
   },
   {
     index: '/admin/users',
@@ -153,6 +181,7 @@ async function handleLogout() {
 
 .app-layout__body {
   min-width: 0;
+  flex-direction: column;
 }
 
 .app-layout__main {
