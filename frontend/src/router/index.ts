@@ -54,6 +54,30 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '角色与权限', permission: 'page.role.management' }
       },
       {
+        path: 'policies',
+        name: 'policy-center',
+        component: () => import('@/views/policy/PolicyCenterView.vue'),
+        meta: { title: '政策中心', permission: 'page.policy.list' }
+      },
+      {
+        path: 'policies/qa',
+        name: 'policy-qa',
+        component: () => import('@/views/policy/PolicyQaView.vue'),
+        meta: { title: '政策智能问答', permission: 'page.policy.qa' }
+      },
+      {
+        path: 'policies/manage',
+        name: 'policy-management',
+        component: () => import('@/views/policy/PolicyManagementView.vue'),
+        meta: { title: '政策知识库管理', permission: 'page.policy.management' }
+      },
+      {
+        path: 'dashboard/employment',
+        name: 'employment-dashboard',
+        component: () => import('@/views/dashboard/EmploymentDashboardView.vue'),
+        meta: { title: '就业数据看板', permission: 'page.dashboard.employment' }
+      },
+      {
         path: '403',
         name: 'forbidden',
         component: () => import('@/views/error/ForbiddenView.vue'),

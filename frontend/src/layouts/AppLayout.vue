@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { HomeFilled, Lock, UserFilled } from '@element-plus/icons-vue'
+import {
+  ChatDotRound,
+  DataLine,
+  Document,
+  HomeFilled,
+  Lock,
+  Setting,
+  UserFilled
+} from '@element-plus/icons-vue'
 import { ElContainer, ElMain } from 'element-plus'
 
 import AppHeader from '@/components/layout/AppHeader.vue'
@@ -34,6 +42,30 @@ const menuCandidates: PermissionMenuItem[] = [
     label: '角色与权限',
     icon: Lock,
     permission: 'page.role.management'
+  },
+  {
+    index: '/policies',
+    label: '就业政策中心',
+    icon: Document,
+    permission: 'page.policy.list'
+  },
+  {
+    index: '/policies/qa',
+    label: '政策智能问答',
+    icon: ChatDotRound,
+    permission: 'page.policy.qa'
+  },
+  {
+    index: '/policies/manage',
+    label: '政策知识库管理',
+    icon: Setting,
+    permission: 'page.policy.management'
+  },
+  {
+    index: '/dashboard/employment',
+    label: '就业数据看板',
+    icon: DataLine,
+    permission: 'page.dashboard.employment'
   }
 ]
 
