@@ -169,6 +169,7 @@ public class InternshipServiceImpl implements InternshipService {
                     .or().like(InternshipApplication::getPositionName, keyword));
         }
         applyScope(wrapper, principal, onlyMine);
+        applyActionableNodeFilter(wrapper, principal, query);
 
         IPage<InternshipApplication> page = applicationMapper.selectPage(
                 new Page<>(pageNo, pageSize), wrapper);
@@ -781,6 +782,44 @@ public class InternshipServiceImpl implements InternshipService {
             return;
         }
         wrapper.eq(InternshipApplication::getStudentId, principal.userId());
+    }
+
+    /**
+     * 审批列表只展示「当前节点属于本人角色」的待办，避免辅导员看到企业节点等无法操作的记录。
+     * 学生或显式查询非「审批中」状态时不做限制。
+     */
+    private void applyActionableNodeFilter(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<InternshipApplication> wrapper,
+                                           JwtPrincipal principal, InternshipQuery query) {
+        if (hasRole(principal, RoleCode.STUDENT)) {
+            return;
+        }
+        boolean hr = hasRole(principal, RoleCode.HR);
+        boolean counselor = hasRole(principal, RoleCode.COUNSELOR);
+        boolean collegeAdmin = hasRole(principal, RoleCode.COLLEGE_ADMIN);
+        if (!hr && !counselor && !collegeAdmin) {
+            return;
+        }
+        if (StringUtils.hasText(query.getStatus()) && parseStatus(query.getStatus()) != InternshipStatus.IN_REVIEW) {
+            return;
+        }
+        List<String> nodeCodes = new ArrayList<>();
+        if (hr) {
+            nodeCodes.add(NODE_COMPANY);
+        }
+        if (counselor) {
+            nodeCodes.add(NODE_COUNSELOR);
+        }
+        if (collegeAdmin) {
+            nodeCodes.add(NODE_COLLEGE);
+        }
+        List<Long> businessIds = instanceMapper.selectList(Wrappers.<WorkflowInstance>lambdaQuery()
+                        .eq(WorkflowInstance::getStatus, WorkflowStatus.RUNNING)
+                        .in(WorkflowInstance::getCurrentNodeCode, nodeCodes))
+                .stream()
+                .map(WorkflowInstance::getBusinessId)
+                .filter(Objects::nonNull)
+                .toList();
+        wrapper.in(InternshipApplication::getId, businessIds.isEmpty() ? List.of(-1L) : businessIds);
     }
 
     private void requireView(InternshipApplication application, JwtPrincipal principal) {

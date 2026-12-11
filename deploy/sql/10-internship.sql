@@ -192,3 +192,5 @@ ON DUPLICATE KEY UPDATE
     status = 1,
     deleted = 0;
 
+COMMIT;
+
