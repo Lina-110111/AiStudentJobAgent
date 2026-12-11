@@ -2,6 +2,7 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 
 import { useAuthStore } from '@/stores/auth'
 import { internshipRoutes } from './internshipRoutes'
+import { interviewRoutes } from './interviewRoutes'
 import { jobRoutes } from './jobRoutes'
 
 declare module 'vue-router' {
@@ -45,6 +46,7 @@ const routes: RouteRecordRaw[] = [
       },
       ...jobRoutes,
       ...internshipRoutes,
+      ...interviewRoutes,
       {
         path: 'admin/users',
         name: 'user-management',
