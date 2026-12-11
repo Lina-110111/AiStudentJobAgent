@@ -363,16 +363,9 @@ onMounted(async () => {
                 </template>
               </el-table-column>
               <el-table-column prop="reviewerName" label="批阅人" width="110" />
-              <el-table-column label="操作" width="90" align="center">
+              <el-table-column v-if="canLogReview" label="操作" width="90" align="center" fixed="right">
                 <template #default="{ row }">
-                  <AppButton
-                    v-if="canLogReview"
-                    text
-                    type="primary"
-                    @click="openReview(row)"
-                  >
-                    批阅
-                  </AppButton>
+                  <AppButton text type="primary" @click="openReview(row)">批阅</AppButton>
                 </template>
               </el-table-column>
             </el-table>
@@ -395,23 +388,30 @@ onMounted(async () => {
             <template v-if="detail.evaluation && detail.evaluation.evaluatedCount">
               <div class="summary">
                 <div class="summary__score">
-                  <span class="summary__value">
-                    {{ detail.evaluation.weightedScore ?? '—' }}
+                  <span
+                    class="summary__value"
+                    :class="{ 'summary__value--pending': detail.evaluation.weightedScore === null }"
+                  >
+                    {{ detail.evaluation.weightedScore ?? '待汇总' }}
                   </span>
                   <span class="summary__label">加权总分（百分制）</span>
                 </div>
                 <div class="summary__progress">
                   <el-progress
-                    :percentage="Number(detail.evaluation.weightedScore ?? 0)"
+                    v-if="detail.evaluation.weightedScore !== null"
+                    :percentage="Number(detail.evaluation.weightedScore)"
                     :stroke-width="14"
                     :status="detail.evaluation.completed ? 'success' : undefined"
                   />
+                  <p v-else class="summary__hint">三方评价收齐后自动计算加权总分</p>
                   <p class="summary__tip">
                     权重：企业
                     {{ Math.round((detail.evaluation.weights.company ?? 0) * 100) }}% · 校方
                     {{ Math.round((detail.evaluation.weights.school ?? 0) * 100) }}% · 学生
                     {{ Math.round((detail.evaluation.weights.student ?? 0) * 100) }}%
-                    <span v-if="!detail.evaluation.completed">，三方评价未收齐</span>
+                    <span v-if="!detail.evaluation.completed">
+                      ；已收 {{ detail.evaluation.evaluatedCount }}/3 份评价
+                    </span>
                   </p>
                 </div>
               </div>
@@ -583,7 +583,7 @@ onMounted(async () => {
 
 .summary {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 32px;
   margin-bottom: 18px;
 }
@@ -592,23 +592,40 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   align-items: center;
+  min-width: 132px;
 }
 
 .summary__value {
   color: #1d4ed8;
-  font-size: 34px;
+  font-size: 32px;
   font-weight: 700;
-  line-height: 1.1;
+  line-height: 1.2;
+}
+
+.summary__value--pending {
+  margin-top: 6px;
+  color: var(--app-text-secondary);
+  font-size: 16px;
+  font-weight: 500;
 }
 
 .summary__label {
   margin-top: 6px;
   color: var(--app-text-secondary);
   font-size: 12px;
+  white-space: nowrap;
 }
 
 .summary__progress {
   flex: 1;
+  min-width: 0;
+  padding-top: 6px;
+}
+
+.summary__hint {
+  margin: 0;
+  color: #344054;
+  font-size: 13px;
 }
 
 .summary__tip {

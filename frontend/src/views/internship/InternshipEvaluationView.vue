@@ -171,19 +171,26 @@ onMounted(async () => {
         <section v-loading="loading" class="card">
           <div class="summary">
             <div class="summary__score">
-              <span class="summary__value">{{ summary.weightedScore ?? '—' }}</span>
+              <span
+                class="summary__value"
+                :class="{ 'summary__value--pending': summary.weightedScore === null }"
+              >
+                {{ summary.weightedScore ?? '待汇总' }}
+              </span>
               <span class="summary__label">加权总分（百分制）</span>
             </div>
             <div class="summary__progress">
               <el-progress
-                :percentage="Number(summary.weightedScore ?? 0)"
+                v-if="summary.weightedScore !== null"
+                :percentage="Number(summary.weightedScore)"
                 :stroke-width="14"
                 :status="summary.completed ? 'success' : undefined"
               />
+              <p v-else class="summary__hint">三方评价收齐后自动计算加权总分</p>
               <p class="summary__tip">
                 权重：{{ weightText }}
                 <span v-if="!summary.completed">
-                  ；已收 {{ summary.evaluatedCount }}/3 份评价，收齐后自动计算总分
+                  ；已收 {{ summary.evaluatedCount }}/3 份评价
                 </span>
               </p>
             </div>
@@ -277,7 +284,7 @@ onMounted(async () => {
 
 .summary {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 32px;
   margin-bottom: 18px;
 }
@@ -286,23 +293,40 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   align-items: center;
+  min-width: 132px;
 }
 
 .summary__value {
   color: #1d4ed8;
-  font-size: 34px;
+  font-size: 32px;
   font-weight: 700;
-  line-height: 1.1;
+  line-height: 1.2;
+}
+
+.summary__value--pending {
+  margin-top: 6px;
+  color: var(--app-text-secondary);
+  font-size: 16px;
+  font-weight: 500;
 }
 
 .summary__label {
   margin-top: 6px;
   color: var(--app-text-secondary);
   font-size: 12px;
+  white-space: nowrap;
 }
 
 .summary__progress {
   flex: 1;
+  min-width: 0;
+  padding-top: 6px;
+}
+
+.summary__hint {
+  margin: 0;
+  color: #344054;
+  font-size: 13px;
 }
 
 .summary__tip {

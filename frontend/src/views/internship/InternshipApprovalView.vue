@@ -191,27 +191,33 @@ onMounted(() => {
       </AppSearch>
 
       <el-table v-loading="loading" :data="rows" stripe border>
-        <el-table-column prop="studentName" label="学生" width="110" />
-        <el-table-column prop="studentNo" label="学号" width="120" />
-        <el-table-column prop="className" label="班级" width="150" />
-        <el-table-column prop="companyName" label="实习企业" min-width="160" />
-        <el-table-column prop="positionName" label="岗位" min-width="130" />
-        <el-table-column label="周期" width="200">
+        <el-table-column label="学生" min-width="104">
           <template #default="{ row }">
-            {{ row.startDate || '未填' }} 至 {{ row.endDate || '未填' }}
+            <div class="student-cell">
+              <strong>{{ row.studentName || '—' }}</strong>
+              <small>{{ row.studentNo || '未绑定学号' }}</small>
+            </div>
           </template>
         </el-table-column>
-        <el-table-column label="当前节点" width="120">
+        <el-table-column prop="className" label="班级" min-width="150" show-overflow-tooltip />
+        <el-table-column prop="companyName" label="实习企业" min-width="150" show-overflow-tooltip />
+        <el-table-column prop="positionName" label="岗位" min-width="128" show-overflow-tooltip />
+        <el-table-column label="周期" width="168">
+          <template #default="{ row }">
+            {{ row.startDate || '未填' }} ~ {{ row.endDate || '未填' }}
+          </template>
+        </el-table-column>
+        <el-table-column label="当前节点" width="104">
           <template #default="{ row }">
             {{ row.currentNodeName || '—' }}
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="105">
+        <el-table-column label="状态" width="92">
           <template #default="{ row }">
             <AppStatusTag :status="row.status" :options="INTERNSHIP_STATUS_OPTIONS" size="small" />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="230" align="center">
+        <el-table-column label="操作" width="210" align="center" fixed="right">
           <template #default="{ row }">
             <AppButton v-if="canDetail" text type="primary" @click="openDetail(row)">详情</AppButton>
             <AppButton
@@ -324,5 +330,16 @@ onMounted(() => {
 
 .dialog-tip {
   margin-bottom: 14px;
+}
+
+.student-cell {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.4;
+}
+
+.student-cell small {
+  color: var(--app-text-secondary);
+  font-size: 12px;
 }
 </style>

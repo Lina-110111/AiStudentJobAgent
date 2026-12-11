@@ -260,9 +260,9 @@ onMounted(() => {
       <el-table v-loading="loading" :data="rows" stripe border>
         <el-table-column prop="companyName" label="实习企业" min-width="170" />
         <el-table-column prop="positionName" label="实习岗位" min-width="150" />
-        <el-table-column label="实习周期" width="210">
+        <el-table-column label="实习周期" width="170">
           <template #default="{ row }">
-            {{ row.startDate || '未填' }} 至 {{ row.endDate || '未填' }}
+            {{ row.startDate || '未填' }} ~ {{ row.endDate || '未填' }}
           </template>
         </el-table-column>
         <el-table-column label="当前节点" width="130">
@@ -281,7 +281,7 @@ onMounted(() => {
           </template>
         </el-table-column>
         <el-table-column prop="createdAt" label="提交时间" width="170" />
-        <el-table-column label="操作" width="200" align="center">
+        <el-table-column label="操作" width="200" align="center" fixed="right">
           <template #default="{ row }">
             <AppButton v-if="canDetail" text type="primary" @click="openDetail(row)">详情</AppButton>
             <AppButton v-if="canEditRow(row)" text type="primary" @click="openEdit(row)">编辑</AppButton>

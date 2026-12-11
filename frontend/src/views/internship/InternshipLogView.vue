@@ -238,9 +238,9 @@ onMounted(async () => {
           </el-table-column>
           <el-table-column prop="reviewerName" label="批阅人" width="110" />
           <el-table-column prop="reviewedAt" label="批阅时间" width="170" />
-          <el-table-column label="操作" width="90" align="center">
+          <el-table-column v-if="canReview" label="操作" width="90" align="center" fixed="right">
             <template #default="{ row }">
-              <AppButton v-if="canReview" text type="primary" @click="openReview(row)">批阅</AppButton>
+              <AppButton text type="primary" @click="openReview(row)">批阅</AppButton>
             </template>
           </el-table-column>
         </el-table>
