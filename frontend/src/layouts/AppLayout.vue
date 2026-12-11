@@ -32,6 +32,24 @@ const menuCandidates: PermissionMenuItem[] = [
     permission: 'page.home'
   },
   {
+    index: '/jobs',
+    label: '岗位广场',
+    icon: Document,
+    permission: 'page.job.list'
+  },
+  {
+    index: '/jobs/manage',
+    label: '岗位管理',
+    icon: Setting,
+    permission: 'page.job.management'
+  },
+  {
+    index: '/jobs/applications',
+    label: '岗位申请',
+    icon: UserFilled,
+    permission: 'page.job.applications'
+  },
+  {
     index: '/admin/users',
     label: '用户管理',
     icon: UserFilled,

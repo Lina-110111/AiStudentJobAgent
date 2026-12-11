@@ -7,22 +7,27 @@
 3. `03-init-basic-data.sql`
 4. `04-auth-rbac.sql`
 5. `05-user-management-permissions.sql`
+6. `06-policy-dashboard.sql`
+7. `07-policy-dashboard-permissions.sql`
+8. `08-job-matching.sql`
+9. `09-job-matching-permissions.sql`
 
 ## DBeaver 执行步骤
 
 1. 使用 MySQL 8 连接本机数据库。
-2. 依次打开三个 SQL 文件。
+2. 按上述顺序打开并执行 SQL 文件。
 3. 使用“执行脚本”而不是只执行单条语句。
-4. 执行完成后刷新数据库，确认 11 张基础表存在。
-5. 检查 `sys_role` 中存在四个固定角色。
-6. 执行 `04-auth-rbac.sql` 前，先检查 `sys_user.email` 是否存在重复的非空值（包括空字符串）。
-7. 执行 `04-auth-rbac.sql` 后，确认新增 7 张用户与认证相关表及权限种子数据。
-8. 执行 `05-user-management-permissions.sql` 后，确认用户编辑、密码重置和用户日志权限已写入。
+4. 执行 01–03 后刷新数据库，确认基础表、四个固定角色和明确标注的演示组织数据存在。
+5. 执行 `04-auth-rbac.sql` 前，先检查 `sys_user.email` 是否存在重复的非空值（包括空字符串）。
+6. 执行 04–05 后，确认用户、认证和权限种子数据已写入。
+7. 执行 06–07 后，确认政策问答、就业数据相关表及权限已创建。
+8. 执行 `08-job-matching.sql` 后，确认 `job_post`、`job_application`、`job_match_record` 三张表存在。
+9. 执行 `09-job-matching-permissions.sql` 后，确认 `menu.job`、`page.job.*`、`button.job.*`、`api.job.*` 权限及角色授权已写入。
 
-`03-init-basic-data.sql` 中的“演示院系”“演示班级”“演示企业”均为明确标注的占位数据。本阶段没有初始化任何用户、密码或真实组织数据。
+`03-init-basic-data.sql` 中的“演示院系”“演示班级”“演示企业”和 `08-job-matching.sql` 中的演示岗位均为明确标注的占位数据，不代表真实组织或招聘信息。本阶段没有初始化任何公开默认用户密码。
 
-脚本不会删除或覆盖现有业务数据。若目标数据库中已有同名表，需要先人工核对结构。
+脚本不会删除现有业务数据。若目标数据库中已有同名表，需要先人工核对结构。
 
-`04-auth-rbac.sql` 通过元数据检查避免重复新增 `sys_user` 字段和邮箱唯一索引；
-权限与角色权限初始化使用唯一键和 `ON DUPLICATE KEY UPDATE`，可以重复执行。
-该脚本不会创建默认管理员，也不会写入任何公开默认密码。
+`04-auth-rbac.sql` 通过元数据检查避免重复新增 `sys_user` 字段和邮箱唯一索引；权限与角色权限初始化使用唯一键和 `ON DUPLICATE KEY UPDATE`，可以重复执行。
+
+`08-job-matching.sql` 只新增岗位业务表，`job_application.resume_id` 当前允许为空；`09-job-matching-permissions.sql` 只维护岗位模块权限及其角色关系，不修改已有模块权限编码。执行权限脚本后，用户应重新登录或刷新权限缓存。
