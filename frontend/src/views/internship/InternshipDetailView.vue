@@ -33,6 +33,7 @@ import {
   APPROVAL_ACTION_LABELS,
   EVALUATION_TYPE_LABELS,
   INTERNSHIP_STATUS_OPTIONS,
+  WORKFLOW_STATUS_LABELS,
   type InternshipDetail,
   type InternshipLogItem
 } from '@/types/internship'
@@ -310,7 +311,7 @@ onMounted(async () => {
             {{ detail.counselorName || '未匹配' }}
           </el-descriptions-item>
           <el-descriptions-item label="流程状态">
-            {{ detail.workflowStatus || '—' }}
+            {{ detail.workflowStatus ? WORKFLOW_STATUS_LABELS[detail.workflowStatus] || detail.workflowStatus : '—' }}
           </el-descriptions-item>
           <el-descriptions-item label="实习说明" :span="2">
             {{ detail.description || '未填写' }}
@@ -415,7 +416,7 @@ onMounted(async () => {
                   </p>
                 </div>
               </div>
-              <el-table :data="detail.evaluation.items" stripe border>
+              <el-table :data="detail.evaluation.evaluations" stripe border>
                 <el-table-column label="评价方" width="180">
                   <template #default="{ row }">
                     {{ row.evaluatorType ? EVALUATION_TYPE_LABELS[row.evaluatorType] : '—' }}

@@ -62,7 +62,7 @@ export interface EvaluationItem {
 }
 
 export interface EvaluationSummary {
-  items: EvaluationItem[]
+  evaluations: EvaluationItem[]
   weights: Record<string, number>
   weightedScore: number | null
   completed: boolean
@@ -155,4 +155,12 @@ export const EVALUATION_TYPE_LABELS: Record<EvaluationType, string> = {
   COMPANY: '企业导师',
   SCHOOL: '校方（辅导员/院系）',
   STUDENT: '学生自评'
+}
+
+export const WORKFLOW_STATUS_LABELS: Record<WorkflowStatus, string> = {
+  RUNNING: '审批中',
+  PASSED: '审批通过',
+  RETURNED: '已退回',
+  REJECTED: '已驳回',
+  CANCELED: '已取消'
 }

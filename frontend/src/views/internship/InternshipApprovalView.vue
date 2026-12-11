@@ -191,7 +191,7 @@ onMounted(() => {
       </AppSearch>
 
       <el-table v-loading="loading" :data="rows" stripe border>
-        <el-table-column label="学生" min-width="104">
+        <el-table-column label="学生" min-width="100">
           <template #default="{ row }">
             <div class="student-cell">
               <strong>{{ row.studentName || '—' }}</strong>
@@ -199,15 +199,15 @@ onMounted(() => {
             </div>
           </template>
         </el-table-column>
-        <el-table-column prop="className" label="班级" min-width="150" show-overflow-tooltip />
+        <el-table-column prop="className" label="班级" min-width="110" show-overflow-tooltip />
         <el-table-column prop="companyName" label="实习企业" min-width="150" show-overflow-tooltip />
-        <el-table-column prop="positionName" label="岗位" min-width="128" show-overflow-tooltip />
-        <el-table-column label="周期" width="168">
+        <el-table-column prop="positionName" label="岗位" min-width="120" show-overflow-tooltip />
+        <el-table-column label="周期" width="160">
           <template #default="{ row }">
             {{ row.startDate || '未填' }} ~ {{ row.endDate || '未填' }}
           </template>
         </el-table-column>
-        <el-table-column label="当前节点" width="104">
+        <el-table-column label="当前节点" width="100">
           <template #default="{ row }">
             {{ row.currentNodeName || '—' }}
           </template>
@@ -217,7 +217,7 @@ onMounted(() => {
             <AppStatusTag :status="row.status" :options="INTERNSHIP_STATUS_OPTIONS" size="small" />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="210" align="center" fixed="right">
+        <el-table-column label="操作" width="170" align="center" fixed="right">
           <template #default="{ row }">
             <AppButton v-if="canDetail" text type="primary" @click="openDetail(row)">详情</AppButton>
             <AppButton

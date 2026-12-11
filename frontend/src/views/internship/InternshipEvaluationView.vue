@@ -24,6 +24,7 @@ import { useAuthStore } from '@/stores/auth'
 import {
   EVALUATION_TYPE_LABELS,
   type EvaluationSummary,
+  type EvaluationType,
   type InternshipListItem
 } from '@/types/internship'
 
@@ -43,6 +44,26 @@ const submitting = ref(false)
 const form = reactive({ score: 85, comment: '' })
 
 const selectedApp = computed(() => apps.value.find((item) => item.id === selectedId.value) ?? null)
+
+const myEvaluationType = computed<EvaluationType | null>(() => {
+  if (authStore.hasRole('STUDENT')) {
+    return 'STUDENT'
+  }
+  if (authStore.hasRole('HR')) {
+    return 'COMPANY'
+  }
+  if (authStore.hasRole('COUNSELOR') || authStore.hasRole('COLLEGE_ADMIN')) {
+    return 'SCHOOL'
+  }
+  return null
+})
+
+const alreadyEvaluated = computed(() => {
+  if (!summary.value || !myEvaluationType.value) {
+    return false
+  }
+  return summary.value.evaluations.some((item) => item.evaluatorType === myEvaluationType.value)
+})
 
 const weightText = computed(() => {
   if (!summary.value) {
@@ -196,7 +217,7 @@ onMounted(async () => {
             </div>
           </div>
 
-          <el-table :data="summary.items" stripe border>
+          <el-table :data="summary.evaluations" stripe border>
             <el-table-column label="评价方" width="180">
               <template #default="{ row }">
                 {{ row.evaluatorType ? EVALUATION_TYPE_LABELS[row.evaluatorType] : '—' }}
@@ -214,7 +235,15 @@ onMounted(async () => {
           <p class="card__tip">
             每个账号对同一实习只能提交一次评价；学生提交为学生自评，企业 HR 提交为企业评价，辅导员/院系管理员提交为校方评价。
           </p>
-          <el-form label-width="90px">
+          <el-alert
+            v-if="alreadyEvaluated"
+            type="success"
+            :closable="false"
+            show-icon
+            title="你已提交过该实习的评价"
+            description="同一账号对同一实习只能提交一次评价，已提交内容不可修改。"
+          />
+          <el-form v-else label-width="90px">
             <el-form-item label="评分" required>
               <el-input-number v-model="form.score" :min="0" :max="100" :step="1" />
               <span class="score-unit">分（0-100）</span>

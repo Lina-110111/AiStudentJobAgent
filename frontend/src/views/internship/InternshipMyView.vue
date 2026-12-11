@@ -280,7 +280,6 @@ onMounted(() => {
             />
           </template>
         </el-table-column>
-        <el-table-column prop="createdAt" label="提交时间" width="170" />
         <el-table-column label="操作" width="200" align="center" fixed="right">
           <template #default="{ row }">
             <AppButton v-if="canDetail" text type="primary" @click="openDetail(row)">详情</AppButton>
