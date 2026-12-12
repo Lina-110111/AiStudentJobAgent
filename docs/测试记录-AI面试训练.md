@@ -42,7 +42,7 @@
 | `GET /interviews/sessions/{id}/report` | 训练报告 | `code=200`，状态 `FINISHED`，综合 63.07（逻辑 59.67 / 完整 50.67 / 表达 80.00），含 3 题评价与改进建议 |
 | `GET /interviews/sessions/page` | 历史分页 | `code=200`，`total=1`，记录含 `totalScore` |
 
-AI 通道未配置 `app.ai.*`，评分按设计降级为规则评分：`sourceType=RULE`、`modelName` 为空，未把规则结果冒充大模型输出。
+AI 通道配置验证：未配置有效 Key 时评分降级为规则评分（`sourceType=RULE`、`modelName` 为空）；另注入一个无效 `AI_API_KEY` 复测，后端日志出现 `401 Authorization Required` 并自动降级回规则评分，证明 `AI_*` 配置已生效、请求确实发往 DeepSeek，只是 Key 无效。真实模型评分结果尚未验证（需有效 Key）。
 
 ### 3.2 异常与边界（真实返回）
 
