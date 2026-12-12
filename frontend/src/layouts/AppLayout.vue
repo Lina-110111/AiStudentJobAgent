@@ -78,6 +78,18 @@ const menuCandidates: PermissionMenuItem[] = [
     permission: 'page.internship.evaluation'
   },
   {
+    index: '/interview/create',
+    label: '新建面试训练',
+    icon: ChatDotRound,
+    permission: 'page.interview.create'
+  },
+  {
+    index: '/interview/history',
+    label: '面试历史记录',
+    icon: Notebook,
+    permission: 'page.interview.history'
+  },
+  {
     index: '/admin/users',
     label: '用户管理',
     icon: UserFilled,
