@@ -42,7 +42,7 @@
 | `GET /interviews/sessions/{id}/report` | 训练报告 | `code=200`，状态 `FINISHED`，综合 63.07（逻辑 59.67 / 完整 50.67 / 表达 80.00），含 3 题评价与改进建议 |
 | `GET /interviews/sessions/page` | 历史分页 | `code=200`，`total=1`，记录含 `totalScore` |
 
-AI 通道未配置 `app.ai.*`，评分按设计降级为规则评分：`sourceType=RULE`、`modelName` 为空，未把规则结果冒充大模型输出。
+AI 通道已真实验证：在 `application-local.yml`（`profile=local`）配置 DeepSeek Key 后，评分返回 `sourceType=AI`、`modelName=deepseek-chat`，单次耗时约 1.3 秒，三维分 30/20/40、综合 30.00，评价与改进建议均由模型生成（该题问自我介绍与岗位匹配，回答偏题，模型正确指出问题）。未配置 Key 或调用失败时自动降级为规则评分（`sourceType=RULE`）：实测无效 Key 返回 `401`、余额不足返回 `402`，均正常降级且接口仍返回 `code=200`。
 
 ### 3.2 异常与边界（真实返回）
 
