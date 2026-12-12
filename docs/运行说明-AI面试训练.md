@@ -94,15 +94,18 @@ npm run dev
 
 ## 7. AI 评分配置（可选）
 
-未配置时评分自动降级为规则评分（`sourceType=RULE`），功能可完整演示。需要接入大模型时注入：
+未配置 Key 时评分自动降级为规则评分（`sourceType=RULE`），功能可完整演示。
+
+本模块与政策问答模块共用同一套模型环境变量，配一次即可两处生效：
 
 ```bash
-APP_AI_ENABLED=true
-APP_AI_BASE_URL=<OpenAI 兼容地址>
-APP_AI_API_KEY=<你的 Key>
-APP_AI_MODEL=<模型名>
-APP_AI_TIMEOUT_MS=5000
+AI_BASE_URL=https://api.deepseek.com
+AI_API_KEY=<你的 Key>
+AI_MODEL=deepseek-chat
 ```
+
+- 只配置 `AI_API_KEY` 即视为启用，默认地址 `https://api.deepseek.com`、默认模型 `deepseek-chat`、默认超时 20 秒。
+- 也可用 `APP_AI_*`（`APP_AI_ENABLED` / `APP_AI_BASE_URL` / `APP_AI_API_KEY` / `APP_AI_MODEL` / `APP_AI_TIMEOUT_MS`）单独覆盖，优先级高于 `AI_*`。
 
 Key 只放本机环境变量，不提交仓库。
 

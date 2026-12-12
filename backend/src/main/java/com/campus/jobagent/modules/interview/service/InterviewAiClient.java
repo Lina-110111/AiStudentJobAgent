@@ -19,9 +19,10 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * 大模型评分客户端。未配置 app.ai.enabled 或 api-key 时返回空结果，由规则评分兜底。
+ * 大模型评分客户端。未配置 api-key 时返回空结果，由规则评分兜底。
  * 配置项（写在环境变量或本地配置中，禁止提交到仓库）：
- * app.ai.enabled、app.ai.base-url、app.ai.api-key、app.ai.model、app.ai.timeout-ms
+ * app.ai.enabled、app.ai.base-url、app.ai.api-key、app.ai.model、app.ai.timeout-ms。
+ * 为与政策问答模块共用同一套模型配置，未设置 app.ai.* 时回落到 AI_BASE_URL、AI_API_KEY、AI_MODEL。
  */
 @Component
 public class InterviewAiClient {
@@ -43,11 +44,11 @@ public class InterviewAiClient {
     private final String model;
 
     public InterviewAiClient(ObjectMapper objectMapper,
-                             @Value("${app.ai.enabled:false}") boolean enabled,
-                             @Value("${app.ai.base-url:https://api.openai.com/v1}") String baseUrl,
-                             @Value("${app.ai.api-key:}") String apiKey,
-                             @Value("${app.ai.model:gpt-4o-mini}") String model,
-                             @Value("${app.ai.timeout-ms:5000}") int timeoutMs) {
+                             @Value("${app.ai.enabled:true}") boolean enabled,
+                             @Value("${app.ai.base-url:${AI_BASE_URL:https://api.deepseek.com}}") String baseUrl,
+                             @Value("${app.ai.api-key:${AI_API_KEY:}}") String apiKey,
+                             @Value("${app.ai.model:${AI_MODEL:deepseek-chat}}") String model,
+                             @Value("${app.ai.timeout-ms:20000}") int timeoutMs) {
         this.objectMapper = objectMapper;
         this.model = model;
         if (enabled && apiKey != null && !apiKey.isBlank()) {
