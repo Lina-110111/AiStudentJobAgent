@@ -31,8 +31,10 @@ logs/
 *.log
 data/
 upload/
+uploads/
 /backend/data/
 /backend/logs/
+/backend/uploads/
 
 # ---------- 环境与密钥（严禁提交）----------
 .env

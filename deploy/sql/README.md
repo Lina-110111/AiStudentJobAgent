@@ -31,3 +31,10 @@
 `04-auth-rbac.sql` 通过元数据检查避免重复新增 `sys_user` 字段和邮箱唯一索引；权限与角色权限初始化使用唯一键和 `ON DUPLICATE KEY UPDATE`，可以重复执行。
 
 `08-job-matching.sql` 只新增岗位业务表，`job_application.resume_id` 当前允许为空；`09-job-matching-permissions.sql` 只维护岗位模块权限及其角色关系，不修改已有模块权限编码。执行权限脚本后，用户应重新登录或刷新权限缓存。
+
+## 智能简历模块脚本（成员2）
+
+1. `15-resume.sql`：新增 `resume`、`resume_version`、`resume_parse_record`、`resume_diagnosis` 四张表，不改动任何基础表字段。
+2. `16-resume-permissions.sql`：新增简历模块 22 条权限（菜单 1、页面 3、按钮 6、接口 12）及角色映射；学生全量可写，辅导员与院系管理员只读。
+
+执行完 16 号脚本后，让学生账号重新登录以刷新权限。本模块未提供 `17-resume-demo.sql`，因为简历演示数据依赖真实落盘文件，演示统一走“上传真实文件”流程，详见 `docs/运行说明-智能简历.md`。
