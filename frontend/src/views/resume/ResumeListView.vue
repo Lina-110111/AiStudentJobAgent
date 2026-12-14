@@ -1,0 +1,338 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import {
+  ElForm,
+  ElFormItem,
+  ElInput,
+  ElLoading,
+  ElMessage,
+  ElMessageBox,
+  ElPagination,
+  ElTable,
+  ElTableColumn,
+  ElTag,
+  ElUpload,
+  type UploadFile,
+  type UploadUserFile
+} from 'element-plus'
+
+import { resumeApi } from '@/api/resume'
+import AppButton from '@/components/common/AppButton.vue'
+import AppDialog from '@/components/common/AppDialog.vue'
+import AppPageHeader from '@/components/common/AppPageHeader.vue'
+import AppSearch from '@/components/common/AppSearch.vue'
+import AppStatusTag from '@/components/common/AppStatusTag.vue'
+import { useAuthStore } from '@/stores/auth'
+import {
+  RESUME_PARSE_STATUS_OPTIONS,
+  RESUME_STATUS_OPTIONS,
+  type ResumeListItem
+} from '@/types/resume'
+
+const router = useRouter()
+const authStore = useAuthStore()
+
+const canUpload = computed(() => authStore.hasPermission('button.resume.upload'))
+const canParse = computed(() => authStore.hasPermission('button.resume.parse'))
+const canDelete = computed(() => authStore.hasPermission('button.resume.delete'))
+const isStudent = computed(() => authStore.hasRole('STUDENT'))
+
+const vLoading = ElLoading.directive
+
+const loading = ref(false)
+const resumes = ref<ResumeListItem[]>([])
+const total = ref(0)
+const page = ref(1)
+const size = ref(10)
+const keyword = ref('')
+
+const uploadVisible = ref(false)
+const uploading = ref(false)
+const uploadTitle = ref('')
+const selectedFile = ref<File | null>(null)
+const fileList = ref<UploadUserFile[]>([])
+
+const parseLoadingId = ref<number | null>(null)
+
+function formatTime(value: string | null) {
+  if (!value) {
+    return '-'
+  }
+  return value.replace('T', ' ').slice(0, 16)
+}
+
+async function loadResumes() {
+  loading.value = true
+  try {
+    const result = await resumeApi.pageResumes({
+      keyword: keyword.value || undefined,
+      page: page.value,
+      size: size.value
+    })
+    resumes.value = result.records
+    total.value = result.total
+  } catch {
+    resumes.value = []
+    total.value = 0
+  } finally {
+    loading.value = false
+  }
+}
+
+function handleSearch() {
+  page.value = 1
+  void loadResumes()
+}
+
+function handleReset() {
+  keyword.value = ''
+  page.value = 1
+  void loadResumes()
+}
+
+function handlePageChange(currentPage: number, pageSize: number) {
+  page.value = currentPage
+  size.value = pageSize
+  void loadResumes()
+}
+
+function openUpload() {
+  uploadTitle.value = ''
+  selectedFile.value = null
+  fileList.value = []
+  uploadVisible.value = true
+}
+
+function handleFileChange(file: UploadFile) {
+  selectedFile.value = file.raw ?? null
+}
+
+function handleFileRemove() {
+  selectedFile.value = null
+}
+
+function handleExceed(files: File[]) {
+  const latest = files[0]
+  if (latest) {
+    fileList.value = [{ name: latest.name, raw: latest } as UploadUserFile]
+    selectedFile.value = latest
+  }
+  ElMessage.info('一次只能上传一份简历，已替换为最新选择的文件')
+}
+
+async function submitUpload() {
+  if (!selectedFile.value) {
+    ElMessage.warning('请先选择简历文件')
+    return
+  }
+  uploading.value = true
+  try {
+    const detail = await resumeApi.uploadResume(selectedFile.value, uploadTitle.value.trim() || undefined)
+    uploadVisible.value = false
+    if (detail.parseStatus === 'FAILED') {
+      ElMessage.warning(detail.parseMessage || '文件已保存，但自动解析失败，可在详情页重新解析')
+    } else {
+      ElMessage.success('简历上传并解析成功')
+    }
+    await loadResumes()
+    void router.push(`/resumes/${detail.id}`)
+  } catch {
+    // 错误提示由请求拦截器统一处理
+  } finally {
+    uploading.value = false
+  }
+}
+
+async function handleParse(row: ResumeListItem) {
+  parseLoadingId.value = row.id
+  try {
+    await resumeApi.parseResume(row.id)
+    ElMessage.success('简历解析完成，已生成新的结构化版本')
+    await loadResumes()
+  } catch {
+    // 错误提示由请求拦截器统一处理
+  } finally {
+    parseLoadingId.value = null
+  }
+}
+
+async function handleDelete(row: ResumeListItem) {
+  try {
+    await ElMessageBox.confirm(
+      `确认删除简历「${row.title}」吗？删除后历史版本与诊断记录将不再展示。`,
+      '删除简历',
+      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  try {
+    await resumeApi.deleteResume(row.id)
+    ElMessage.success('简历已删除')
+    await loadResumes()
+  } catch {
+    // 错误提示由请求拦截器统一处理
+  }
+}
+
+function openDetail(row: ResumeListItem) {
+  void router.push(`/resumes/${row.id}`)
+}
+
+function openEdit(row: ResumeListItem) {
+  void router.push(`/resumes/${row.id}/edit`)
+}
+
+onMounted(() => {
+  void loadResumes()
+})
+</script>
+
+<template>
+  <div class="page-shell">
+    <AppPageHeader
+      title="我的简历"
+      description="上传 PDF / Word 简历后自动完成结构化解析，可在线编辑模板并生成 AI 诊断报告。"
+    >
+      <template #actions>
+        <AppButton v-if="canUpload && isStudent" type="primary" @click="openUpload">上传简历</AppButton>
+        <AppButton :loading="loading" @click="loadResumes">刷新列表</AppButton>
+      </template>
+    </AppPageHeader>
+
+    <AppSearch :loading="loading" @search="handleSearch" @reset="handleReset">
+      <el-form-item label="关键词">
+        <el-input v-model="keyword" placeholder="简历标题 / 原文件名" clearable style="width: 240px" />
+      </el-form-item>
+    </AppSearch>
+
+    <el-table v-loading="loading" :data="resumes" stripe border>
+      <el-table-column prop="title" label="简历标题" min-width="180" />
+      <el-table-column prop="fileName" label="原文件" min-width="200" show-overflow-tooltip />
+      <el-table-column label="格式" width="80" align="center">
+        <template #default="{ row }">
+          <el-tag effect="plain" size="small">{{ row.fileType }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="版本" width="80" align="center">
+        <template #default="{ row }">v{{ row.latestVersionNo ?? '-' }}</template>
+      </el-table-column>
+      <el-table-column label="状态" width="100">
+        <template #default="{ row }">
+          <AppStatusTag :status="row.status" :options="RESUME_STATUS_OPTIONS" size="small" />
+        </template>
+      </el-table-column>
+      <el-table-column label="解析状态" width="110">
+        <template #default="{ row }">
+          <AppStatusTag
+            v-if="row.parseStatus"
+            :status="row.parseStatus"
+            :options="RESUME_PARSE_STATUS_OPTIONS"
+            size="small"
+          />
+          <span v-else>-</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="诊断得分" width="100" align="center">
+        <template #default="{ row }">
+          <el-tag v-if="row.latestScore !== null" type="warning" effect="light" size="small">
+            {{ row.latestScore }}
+          </el-tag>
+          <span v-else>未诊断</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="更新时间" width="150">
+        <template #default="{ row }">{{ formatTime(row.updatedAt || row.createdAt) }}</template>
+      </el-table-column>
+      <el-table-column label="操作" width="220" align="center" fixed="right">
+        <template #default="{ row }">
+          <AppButton text type="primary" @click="openDetail(row)">详情</AppButton>
+          <AppButton
+            v-if="canParse && isStudent"
+            text
+            type="primary"
+            :loading="parseLoadingId === row.id"
+            @click="handleParse(row)"
+          >
+            重新解析
+          </AppButton>
+          <AppButton v-if="isStudent" text type="primary" @click="openEdit(row)">编辑</AppButton>
+          <AppButton v-if="canDelete && isStudent" text type="danger" @click="handleDelete(row)">
+            删除
+          </AppButton>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <div class="list-pagination">
+      <el-pagination
+        v-model:current-page="page"
+        v-model:page-size="size"
+        background
+        layout="total, sizes, prev, pager, next"
+        :total="total"
+        :page-sizes="[10, 20, 50]"
+        @current-change="handlePageChange"
+        @size-change="handlePageChange"
+      />
+    </div>
+
+    <AppDialog
+      v-model="uploadVisible"
+      title="上传简历"
+      width="560px"
+      confirm-text="上传并解析"
+      :confirm-loading="uploading"
+      @confirm="submitUpload"
+    >
+      <el-form label-width="90px">
+        <el-form-item label="简历标题">
+          <el-input
+            v-model="uploadTitle"
+            placeholder="不填写则使用文件名"
+            maxlength="100"
+            show-word-limit
+          />
+        </el-form-item>
+        <el-form-item label="简历文件">
+          <el-upload
+            v-model:file-list="fileList"
+            drag
+            :auto-upload="false"
+            :limit="1"
+            accept=".pdf,.doc,.docx,.txt"
+            :on-change="handleFileChange"
+            :on-remove="handleFileRemove"
+            :on-exceed="handleExceed"
+          >
+            <div class="upload-hint">
+              <p>将简历拖到此处，或点击选择文件</p>
+              <p class="upload-hint__sub">支持 PDF、DOC、DOCX、TXT，单个文件不超过 10 MB</p>
+            </div>
+          </el-upload>
+        </el-form-item>
+      </el-form>
+    </AppDialog>
+  </div>
+</template>
+
+<style scoped>
+.list-pagination {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 16px;
+}
+
+.upload-hint {
+  padding: 12px 0;
+  color: #344054;
+  font-size: 14px;
+}
+
+.upload-hint__sub {
+  margin-top: 6px;
+  color: var(--app-text-secondary);
+  font-size: 12px;
+}
+</style>

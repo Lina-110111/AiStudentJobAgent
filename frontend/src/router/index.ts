@@ -4,6 +4,7 @@ import { useAuthStore } from '@/stores/auth'
 import { internshipRoutes } from './internshipRoutes'
 import { interviewRoutes } from './interviewRoutes'
 import { jobRoutes } from './jobRoutes'
+import { resumeRoutes } from './resumeRoutes'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -45,6 +46,7 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '个人资料', permission: 'page.user.profile' }
       },
       ...jobRoutes,
+      ...resumeRoutes,
       ...internshipRoutes,
       ...interviewRoutes,
       {

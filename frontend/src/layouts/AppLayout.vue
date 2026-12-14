@@ -7,6 +7,7 @@ import {
   Document,
   HomeFilled,
   Lock,
+  Memo,
   Notebook,
   Setting,
   Star,
@@ -52,6 +53,12 @@ const menuCandidates: PermissionMenuItem[] = [
     label: '岗位申请',
     icon: UserFilled,
     permission: 'page.job.applications'
+  },
+  {
+    index: '/resumes',
+    label: '我的简历',
+    icon: Memo,
+    permission: 'page.resume.list'
   },
   {
     index: '/internship/my',
