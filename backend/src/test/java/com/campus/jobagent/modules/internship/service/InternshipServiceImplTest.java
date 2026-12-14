@@ -6,6 +6,7 @@ import com.campus.jobagent.modules.internship.dto.ApprovalRequest;
 import com.campus.jobagent.modules.internship.dto.EvaluationRequest;
 import com.campus.jobagent.modules.internship.dto.InternshipApplyRequest;
 import com.campus.jobagent.modules.internship.dto.InternshipLogRequest;
+import com.campus.jobagent.modules.internship.dto.InternshipQuery;
 import com.campus.jobagent.modules.internship.entity.InternshipApplication;
 import com.campus.jobagent.modules.internship.entity.InternshipEvaluation;
 import com.campus.jobagent.modules.internship.entity.WorkflowInstance;
@@ -28,6 +29,7 @@ import com.campus.jobagent.modules.user.mapper.StudentProfileMapper;
 import com.campus.jobagent.modules.user.mapper.SysUserMapper;
 import com.campus.jobagent.modules.user.service.DataScopeService;
 import com.campus.jobagent.security.JwtPrincipal;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -242,6 +244,32 @@ class InternshipServiceImplTest {
         assertTrue(summary.completed());
         assertEquals(3, summary.evaluatedCount());
         assertEquals(3, summary.evaluations().size());
+    }
+
+    @Test
+    @DisplayName("辅导员日志下拉不带状态时不做审批节点过滤，已结束实习不会被隐藏")
+    void counselorLogDropdownSkipsTodoNodeFilter() {
+        InternshipQuery query = new InternshipQuery();
+        query.setOnlyMine(true);
+        when(applicationMapper.selectPage(any(), any())).thenReturn(new Page<>());
+
+        service.pageApplications(query, COUNSELOR);
+
+        verify(instanceMapper, never()).selectList(any());
+    }
+
+    @Test
+    @DisplayName("辅导员审批待办显式查询 IN_REVIEW 时按当前节点过滤")
+    void counselorApprovalTodoAppliesNodeFilter() {
+        InternshipQuery query = new InternshipQuery();
+        query.setStatus("IN_REVIEW");
+        query.setOnlyMine(true);
+        when(applicationMapper.selectPage(any(), any())).thenReturn(new Page<>());
+        when(instanceMapper.selectList(any())).thenReturn(List.of());
+
+        service.pageApplications(query, COUNSELOR);
+
+        verify(instanceMapper, Mockito.times(1)).selectList(any());
     }
 
     private static InternshipEvaluation evaluation(EvaluationType type, Long evaluatorId, String score) {
