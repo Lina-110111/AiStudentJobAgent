@@ -7,7 +7,7 @@ import { defineConfig } from '@playwright/test'
  */
 export default defineConfig({
   testDir: './tests',
-  timeout: 120_000,
+  timeout: Number(process.env.E2E_TIMEOUT ?? 120_000),
   expect: { timeout: 20_000 },
   fullyParallel: false,
   workers: 1,
@@ -23,8 +23,9 @@ export default defineConfig({
     viewport: { width: 1440, height: 900 },
     locale: 'zh-CN',
     headless: process.env.E2E_HEADED ? false : true,
+    launchOptions: { slowMo: Number(process.env.E2E_SLOWMO ?? 0) },
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
-    video: 'off'
+    video: process.env.E2E_VIDEO === '1' ? 'on' : 'off'
   }
 })

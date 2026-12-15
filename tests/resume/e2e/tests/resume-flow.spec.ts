@@ -10,6 +10,10 @@ import { shot } from './support/shots'
  */
 test.describe('智能简历模块 - 学生端完整业务闭环', () => {
   test('上传→解析→诊断→编辑→版本→预览→删除', async ({ page }) => {
+    // 每次运行用唯一标题，避免上一次残留的数据干扰断言
+    const uploadTitle = `E2E-${Date.now()}-Java后端实习`
+    const editedTitle = `${uploadTitle}-已编辑`
+
     await login(page, STUDENT.account, STUDENT.password)
     await shot(page, '01-学生登录成功')
 
@@ -24,7 +28,7 @@ test.describe('智能简历模块 - 学生端完整业务闭环', () => {
     const uploadDialog = page.locator('.el-dialog').filter({ hasText: '上传简历' }).first()
     await expect(uploadDialog).toBeVisible()
     await uploadDialog.locator('input[type="file"]').setInputFiles(FIXTURE_RESUME)
-    await uploadDialog.getByPlaceholder('不填写则使用文件名').fill('E2E-黄艺艺-Java后端实习')
+    await uploadDialog.getByPlaceholder('不填写则使用文件名').fill(uploadTitle)
     await shot(page, '03-上传简历弹窗')
     await uploadDialog.getByRole('button', { name: '上传并解析' }).click()
 
@@ -32,7 +36,7 @@ test.describe('智能简历模块 - 学生端完整业务闭环', () => {
     await expect(page).toHaveURL(/\/resumes\/\d+$/, { timeout: 60_000 })
     await expect(page.getByText('可投递').first()).toBeVisible()
     await expect(page.getByText('解析成功').first()).toBeVisible()
-    await expect(page.getByText('E2E-黄艺艺-Java后端实习').first()).toBeVisible()
+    await expect(page.getByText(uploadTitle).first()).toBeVisible()
     await expect(page.getByText('结构化内容')).toBeVisible()
     await expect(page.getByText('黄艺艺').first()).toBeVisible()
     await shot(page, '04-详情页解析结果')
@@ -55,7 +59,7 @@ test.describe('智能简历模块 - 学生端完整业务闭环', () => {
       .filter({ hasText: '简历标题' })
       .first()
       .locator('input')
-      .fill('E2E-黄艺艺-Java后端实习（已编辑）')
+      .fill(editedTitle)
     await page.getByRole('button', { name: '保存为新版本' }).first().click()
     await expect(page.getByText('简历已保存为新版本').first()).toBeVisible()
     await expect(page).toHaveURL(/\/resumes\/\d+$/, { timeout: 30_000 })
@@ -89,7 +93,7 @@ test.describe('智能简历模块 - 学生端完整业务闭环', () => {
     await shot(page, '09-删除二次确认')
     await page.getByRole('button', { name: '确认删除' }).click()
     await expect(page.getByText('简历已删除').first()).toBeVisible()
-    await expect(page.getByText('E2E-黄艺艺-Java后端实习（已编辑）')).toHaveCount(0)
+    await expect(page.getByText(editedTitle)).toHaveCount(0)
     await shot(page, '10-删除后列表不再出现')
   })
 })
