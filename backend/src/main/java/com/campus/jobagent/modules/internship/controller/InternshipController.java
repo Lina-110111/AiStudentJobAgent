@@ -10,6 +10,7 @@ import com.campus.jobagent.modules.internship.dto.InternshipQuery;
 import com.campus.jobagent.modules.internship.service.InternshipService;
 import com.campus.jobagent.modules.internship.vo.EvaluationSummaryView;
 import com.campus.jobagent.modules.internship.vo.InternshipActionResultView;
+import com.campus.jobagent.modules.internship.vo.InternshipCompanyView;
 import com.campus.jobagent.modules.internship.vo.InternshipDetailView;
 import com.campus.jobagent.modules.internship.vo.InternshipListItemView;
 import com.campus.jobagent.modules.internship.vo.InternshipLogView;
@@ -26,6 +27,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /**
  * 实习管理模块接口，统一前缀 /api/v1/internships。
@@ -46,6 +49,12 @@ public class InternshipController {
             @Valid @RequestBody InternshipApplyRequest request,
             @AuthenticationPrincipal JwtPrincipal principal) {
         return Result.ok("实习申请已提交", internshipService.createApplication(request, principal));
+    }
+
+    @GetMapping("/companies")
+    @PreAuthorize("hasAuthority('api.internship.create')")
+    public Result<List<InternshipCompanyView>> companies() {
+        return Result.ok(internshipService.listCompanies());
     }
 
     @GetMapping("/page")

@@ -20,4 +20,13 @@ public interface CounselorClassMapper {
             LIMIT 1
             """)
     Long selectCounselorIdByClassId(@Param("classId") Long classId);
+
+    @Select("""
+            SELECT COUNT(*)
+            FROM org_counselor_class
+            WHERE class_id = #{classId}
+              AND status = 1
+              AND deleted = 0
+            """)
+    long countByClassId(@Param("classId") Long classId);
 }

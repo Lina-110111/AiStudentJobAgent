@@ -23,6 +23,8 @@ public record InternshipDetailView(
         List<ApprovalRecordView> timeline,
         InternshipActionsView actions,
         long logCount,
-        EvaluationSummaryView evaluation
+        EvaluationSummaryView evaluation,
+        Long companyId,
+        Long jobId
 ) {
 }

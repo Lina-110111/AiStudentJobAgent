@@ -5,6 +5,7 @@ import type {
   EvaluationSummary,
   InternshipActionResult,
   InternshipApplyPayload,
+  InternshipCompanyOption,
   InternshipDetail,
   InternshipListItem,
   InternshipLogItem,
@@ -12,6 +13,9 @@ import type {
 } from '@/types/internship'
 
 export const internshipApi = {
+  listCompanies() {
+    return http.get<InternshipCompanyOption[]>('/internships/companies')
+  },
   page(params: InternshipQueryParams) {
     return http.get<PageResult<InternshipListItem>>('/internships/page', { params })
   },
