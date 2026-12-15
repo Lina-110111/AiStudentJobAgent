@@ -9,6 +9,23 @@ spring:
     url: ${DB_URL:jdbc:mysql://localhost:3306/ai_student_job_agent?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true}
     username: ${DB_USERNAME:root}
     password: ${DB_PASSWORD:}
+  mail:
+    host: smtp.qq.com
+    port: 465
+    username: ${SPRING_MAIL_USERNAME:}
+    password: ${SPRING_MAIL_PASSWORD:}
+    default-encoding: UTF-8
+    properties:
+      mail:
+        smtp:
+          auth: true
+          ssl:
+            enable: true
+          starttls:
+            enable: false
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
   jackson:
     time-zone: Asia/Shanghai
     date-format: yyyy-MM-dd HH:mm:ss
@@ -25,6 +42,8 @@ mybatis-plus:
       logic-not-delete-value: 0
 
 app:
+  mail:
+    enabled: true
   security:
     hmac-secret: ${APP_SECURITY_HMAC_SECRET:}
   jwt:
