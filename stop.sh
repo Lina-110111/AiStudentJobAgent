@@ -8,6 +8,15 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# 读取 .env.local 里的端口（与 start.sh 保持一致）
+FRONTEND_PORT=5173
+BACKEND_PORT=8080
+if [ -f "$ROOT/.env.local" ]; then
+  _env_ports="$(. "$ROOT/.env.local" >/dev/null 2>&1; echo "${FRONTEND_PORT:-5173} ${BACKEND_PORT:-8080}")"
+  FRONTEND_PORT="${_env_ports%% *}"
+  BACKEND_PORT="${_env_ports##* }"
+fi
+
 # 找到监听指定端口、且进程命令行匹配正则的 PID
 find_pids() {
   local port="$1" name_re="$2"
@@ -41,15 +50,15 @@ kill_port() {
 }
 
 echo "停止前后端服务（MySQL 3306 不受影响）..."
-kill_port 8080 'java|spring-boot|JobAgent|jbr' '后端'
-kill_port 5173 'node|vite|esbuild' '前端'
+kill_port "$BACKEND_PORT" 'java|spring-boot|JobAgent|jbr' '后端'
+kill_port "$FRONTEND_PORT" 'node|vite|esbuild' '前端'
 
 # 清理 PID 文件
 rm -f "$ROOT/logs/backend.pid" "$ROOT/logs/frontend.pid"
 
 echo ""
 echo "当前端口状态:"
-for p in 8080 5173 3306; do
+for p in "$BACKEND_PORT" "$FRONTEND_PORT" 3306; do
   if lsof -nP -iTCP:$p -sTCP:LISTEN >/dev/null 2>&1; then
     echo "  $p: 仍被占用 ($(lsof -nP -iTCP:$p -sTCP:LISTEN -t | tr '\n' ' '))"
   else

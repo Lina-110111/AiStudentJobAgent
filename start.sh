@@ -22,6 +22,11 @@ if [ ! -f "$ENV_FILE" ]; then
 fi
 set -a; . "$ENV_FILE"; set +a
 
+# 前端端口（本机 5173 可能被其他项目占用，可在 .env.local 用 FRONTEND_PORT 覆盖）
+FRONTEND_PORT="${FRONTEND_PORT:-5173}"
+# 后端端口（本机 8080 的 IPv4 可能被 VirtualBox 占用，可用 BACKEND_PORT 覆盖）
+BACKEND_PORT="${BACKEND_PORT:-8080}"
+
 # ---------- JDK / Maven ----------
 JAVA_HOME="${JAVA_HOME:-/Users/zyl/Library/Java/JavaVirtualMachines/jbr-17.0.14/Contents/Home}"
 MVN="${MVN:-/Applications/IntelliJ IDEA.app/Contents/plugins/maven-plugin/lib/maven3/bin/mvn}"
@@ -83,17 +88,17 @@ echo "  ✓ 3306 可连接"
 
 # ---------- 启动后端 ----------
 start_backend() {
-  if proc_on_port 8080 'java'; then
-    echo "⚠ 8080 已有后端 java 在运行，跳过启动"; return 0
+  if proc_on_port "$BACKEND_PORT" 'java'; then
+    echo "⚠ $BACKEND_PORT 已有后端 java 在运行，跳过启动"; return 0
   fi
-  echo "→ 启动后端（8080），日志: logs/backend.log ..."
+  echo "→ 启动后端（$BACKEND_PORT），日志: logs/backend.log ..."
   cd "$ROOT/backend"
-  nohup "$MVN" spring-boot:run -DskipTests -q > "$ROOT/logs/backend.log" 2>&1 < /dev/null &
+  SERVER_PORT="$BACKEND_PORT" nohup "$MVN" spring-boot:run -DskipTests -q > "$ROOT/logs/backend.log" 2>&1 < /dev/null &
   echo $! > "$ROOT/logs/backend.pid"
   disown 2>/dev/null || true
   cd "$ROOT"
-  if wait_proc 8080 'java' 45; then
-    echo "  ✓ 后端已启动 (http://localhost:8080)"
+  if wait_proc "$BACKEND_PORT" 'java' 45; then
+    echo "  ✓ 后端已启动 (http://localhost:$BACKEND_PORT)"
   else
     echo "❌ 后端 45s 内未起来，查看: tail -n 50 logs/backend.log"; return 1
   fi
@@ -101,21 +106,21 @@ start_backend() {
 
 # ---------- 启动前端 ----------
 start_frontend() {
-  if proc_on_port 5173 'node|vite|esbuild'; then
-    echo "⚠ 5173 已有前端在运行，跳过启动"; return 0
+  if proc_on_port "$FRONTEND_PORT" 'node|vite|esbuild'; then
+    echo "⚠ $FRONTEND_PORT 已有前端在运行，跳过启动"; return 0
   fi
   if [ ! -d "$ROOT/frontend/node_modules" ]; then
     echo "→ 前端依赖未安装，执行 npm install ..."
     (cd "$ROOT/frontend" && npm install) || { echo "❌ npm install 失败"; return 1; }
   fi
-  echo "→ 启动前端（5173），日志: logs/frontend.log ..."
+  echo "→ 启动前端（${FRONTEND_PORT}），日志: logs/frontend.log ..."
   cd "$ROOT/frontend"
-  nohup npm run dev > "$ROOT/logs/frontend.log" 2>&1 < /dev/null &
+  nohup npm run dev -- --port "$FRONTEND_PORT" --strictPort > "$ROOT/logs/frontend.log" 2>&1 < /dev/null &
   echo $! > "$ROOT/logs/frontend.pid"
   disown 2>/dev/null || true
   cd "$ROOT"
-  if wait_proc 5173 'node|vite|esbuild' 20; then
-    echo "  ✓ 前端已启动 (http://localhost:5173)"
+  if wait_proc "$FRONTEND_PORT" 'node|vite|esbuild' 20; then
+    echo "  ✓ 前端已启动 (http://localhost:$FRONTEND_PORT)"
   else
     echo "❌ 前端 20s 内未起来，查看: tail -n 50 logs/frontend.log"; return 1
   fi
@@ -133,7 +138,7 @@ esac
 echo ""
 echo "=============================="
 echo "✅ 启动完成"
-echo "   访问:  http://localhost:5173"
+echo "   访问:  http://localhost:$FRONTEND_PORT"
 echo "   测试账号: admin_demo / 123456  （学生: student_demo / 123456）"
 echo "   看日志: tail -f logs/backend.log  |  tail -f logs/frontend.log"
 echo "   停止:   ./stop.sh"

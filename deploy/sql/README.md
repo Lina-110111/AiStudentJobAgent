@@ -38,3 +38,10 @@
 2. `16-resume-permissions.sql`：新增简历模块 22 条权限（菜单 1、页面 3、按钮 6、接口 12）及角色映射；学生全量可写，辅导员与院系管理员只读。
 
 执行完 16 号脚本后，让学生账号重新登录以刷新权限。本模块未提供 `17-resume-demo.sql`，因为简历演示数据依赖真实落盘文件，演示统一走“上传真实文件”流程，详见 `docs/运行说明-智能简历.md`。
+
+## 政策与就业数据看板模块脚本（成员6，第二阶段）
+
+1. `18-dashboard-personal-permission.sql`：新增 `api.dashboard.personal` 一条 API 权限并授权给 `STUDENT`、`COUNSELOR`、`COLLEGE_ADMIN`；数据范围仍由后端 `DataScopeService` 运行时校验。
+2. `19-demo-scope-data.sql`：在 `17-demo-accounts.sql` 基础上补充演示账号的邮箱验证状态、学生档案、辅导员带班、HR 企业归属和院系管理员院系范围，用于个人数据统计的数据范围联调。只写演示数据，可重复执行。
+
+`GET /api/v1/dashboard/personal` 只返回当前账号数据范围内的真实数据，不回退全校演示数据；其他角色调用返回 403。

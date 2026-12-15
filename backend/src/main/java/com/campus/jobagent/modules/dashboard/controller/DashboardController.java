@@ -9,6 +9,7 @@ import com.campus.jobagent.modules.dashboard.vo.ApplicationTrendView;
 import com.campus.jobagent.modules.dashboard.vo.DashboardOverviewView;
 import com.campus.jobagent.modules.dashboard.vo.EmploymentRateView;
 import com.campus.jobagent.modules.dashboard.vo.IndustryDistributionView;
+import com.campus.jobagent.modules.dashboard.vo.PersonalDashboardView;
 import com.campus.jobagent.modules.dashboard.vo.SalaryAnalysisView;
 import com.campus.jobagent.security.JwtPrincipal;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -35,6 +36,15 @@ public class DashboardController {
             Authentication authentication) {
         JwtPrincipal principal = requirePrincipal(authentication);
         return Result.ok(dashboardService.overview(principal.userId(), query));
+    }
+
+    @GetMapping("/personal")
+    @PreAuthorize("hasAuthority('api.dashboard.personal')")
+    public Result<PersonalDashboardView> personal(
+            @ModelAttribute DashboardQuery query,
+            Authentication authentication) {
+        JwtPrincipal principal = requirePrincipal(authentication);
+        return Result.ok(dashboardService.personal(principal.userId(), query));
     }
 
     @GetMapping("/employment-rate")

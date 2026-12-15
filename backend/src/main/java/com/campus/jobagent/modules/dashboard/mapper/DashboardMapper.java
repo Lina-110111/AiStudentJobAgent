@@ -178,6 +178,79 @@ public interface DashboardMapper {
     int countJobApplicationTable();
 
     @Select("""
+            SELECT COUNT(*)
+            FROM information_schema.tables
+            WHERE table_schema = DATABASE()
+              AND table_name = #{tableName}
+            """)
+    int countTable(@Param("tableName") String tableName);
+
+    @Select("""
+            <script>
+            SELECT COUNT(DISTINCT user_id)
+            FROM student_profile
+            WHERE deleted = 0
+              AND user_id IN
+              <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+                  #{userId}
+              </foreach>
+            </script>
+            """)
+    long countStudentsByUserIds(@Param("userIds") List<Long> userIds);
+
+    @Select("""
+            <script>
+            SELECT COUNT(*)
+            FROM resume
+            WHERE deleted = 0
+              AND user_id IN
+              <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+                  #{userId}
+              </foreach>
+            </script>
+            """)
+    long countResumeByUserIds(@Param("userIds") List<Long> userIds);
+
+    @Select("""
+            <script>
+            SELECT COUNT(*)
+            FROM job_application
+            WHERE deleted = 0
+              AND student_id IN
+              <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+                  #{userId}
+              </foreach>
+            </script>
+            """)
+    long countJobApplicationByUserIds(@Param("userIds") List<Long> userIds);
+
+    @Select("""
+            <script>
+            SELECT COUNT(*)
+            FROM interview_session
+            WHERE deleted = 0
+              AND user_id IN
+              <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+                  #{userId}
+              </foreach>
+            </script>
+            """)
+    long countInterviewByUserIds(@Param("userIds") List<Long> userIds);
+
+    @Select("""
+            <script>
+            SELECT COUNT(*)
+            FROM internship_application
+            WHERE deleted = 0
+              AND student_id IN
+              <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+                  #{userId}
+              </foreach>
+            </script>
+            """)
+    long countInternshipByUserIds(@Param("userIds") List<Long> userIds);
+
+    @Select("""
             <script>
             SELECT DATE_FORMAT(COALESCE(applied_at, created_at), '%Y-%m') AS monthLabel,
                    COUNT(*) AS total
