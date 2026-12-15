@@ -24,6 +24,7 @@ import com.campus.jobagent.modules.resume.mapper.ResumeVersionMapper;
 import com.campus.jobagent.modules.resume.vo.ResumeDetailView;
 import com.campus.jobagent.modules.resume.vo.ResumeDiagnosisView;
 import com.campus.jobagent.modules.resume.vo.ResumeListItemView;
+import com.campus.jobagent.modules.resume.vo.ResumeReferenceView;
 import com.campus.jobagent.modules.resume.vo.ResumeTemplateView;
 import com.campus.jobagent.modules.resume.vo.ResumeVersionView;
 import com.campus.jobagent.modules.user.entity.SysUser;
@@ -305,6 +306,36 @@ public class ResumeServiceImpl implements ResumeService {
         }
         return new ResumeFile(fileStorage.load(resume.getFileUrl()), resume.getFileName(),
                 resume.getFileType());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ResumeReferenceView resolveForCurrentStudent(Long resumeId, Long currentUserId) {
+        if (resumeId == null) {
+            throw new BizException(ResultCode.PARAM_INVALID, "请选择要使用的简历");
+        }
+        if (currentUserId == null) {
+            throw new BizException(ResultCode.UNAUTHORIZED, "未获取到当前登录学生身份");
+        }
+        Resume resume = requireResume(resumeId);
+        if (!currentUserId.equals(resume.getUserId())) {
+            throw new BizException(ResultCode.FORBIDDEN, "无权使用他人的简历");
+        }
+        if (resume.getStatus() != ResumeStatus.READY) {
+            throw new BizException(ResultCode.CONFLICT, "该简历尚未完成解析，请先在简历模块完成解析或在线编辑后再使用");
+        }
+        ResumeVersion version = latestVersion(resume.getId());
+        if (version == null) {
+            throw new BizException(ResultCode.CONFLICT, "该简历还没有可用版本，请先完成解析或在线编辑");
+        }
+        return new ResumeReferenceView(
+                resume.getId(),
+                resume.getUserId(),
+                resume.getTitle(),
+                resume.getStatus().name(),
+                version.getId(),
+                version.getVersionNo(),
+                version.getContentJson());
     }
 
     /**
