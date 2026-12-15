@@ -5,6 +5,8 @@ import { defineConfig, loadEnv } from 'vite'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
+  const proxyTarget =
+    process.env.VITE_PROXY_TARGET || env.VITE_PROXY_TARGET || 'http://localhost:8080'
   return {
     plugins: [vue()],
     envDir: fileURLToPath(new URL('..', import.meta.url)),
@@ -18,7 +20,7 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       proxy: {
         '/api': {
-          target: env.VITE_PROXY_TARGET || 'http://localhost:8080',
+          target: proxyTarget,
           changeOrigin: true
         }
       }

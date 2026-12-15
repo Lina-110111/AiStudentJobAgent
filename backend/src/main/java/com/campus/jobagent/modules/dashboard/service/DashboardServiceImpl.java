@@ -15,9 +15,14 @@ import com.campus.jobagent.modules.dashboard.vo.DistributionItemView;
 import com.campus.jobagent.modules.dashboard.vo.EmploymentRateView;
 import com.campus.jobagent.modules.dashboard.vo.IndustryDistributionView;
 import com.campus.jobagent.modules.dashboard.vo.IndustrySalaryItemView;
+import com.campus.jobagent.modules.dashboard.vo.PersonalDashboardView;
+import com.campus.jobagent.modules.dashboard.vo.PersonalEmploymentView;
+import com.campus.jobagent.modules.dashboard.vo.PersonalModuleStatView;
 import com.campus.jobagent.modules.dashboard.vo.SalaryAnalysisView;
 import com.campus.jobagent.modules.dashboard.vo.TrendPointView;
+import com.campus.jobagent.modules.user.enums.RoleCode;
 import com.campus.jobagent.modules.user.service.DataScopeService;
+import com.campus.jobagent.modules.user.vo.DataScopeSnapshot;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
@@ -34,6 +39,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.LongSupplier;
 
 @Service
 public class DashboardServiceImpl implements DashboardService {
@@ -43,6 +49,12 @@ public class DashboardServiceImpl implements DashboardService {
     private static final String DATA_MODE_REAL = "REAL";
 
     private static final String DATA_MODE_DEMO = "DEMO";
+
+    private static final String SCOPE_SELF = "SELF";
+
+    private static final String SCOPE_COUNSELOR = "COUNSELOR";
+
+    private static final String SCOPE_COLLEGE_ADMIN = "COLLEGE_ADMIN";
 
     private static final String RATE_DEFINITION =
             "就业率 =（已就业 + 灵活就业 + 自主创业）/ 纳入统计的就业记录数";
@@ -206,6 +218,105 @@ public class DashboardServiceImpl implements DashboardService {
                 DATA_MODE_DEMO,
                 true,
                 "岗位匹配模块的 job_application 数据尚不可用，当前展示演示就业记录的月度登记分布，仅用于图表演示。");
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PersonalDashboardView personal(Long userId, DashboardQuery query) {
+        LocalDate[] range = resolveRange(query);
+        DataScopeSnapshot scope = dataScopeService.resolve(userId);
+        String scopeType = resolveScopeType(scope.roleCodes());
+        List<Long> userIds = List.copyOf(scope.accessibleUserIds());
+
+        EmploymentSummaryRow summary = userIds.isEmpty()
+                ? new EmploymentSummaryRow()
+                : dashboardMapper.selectSummary(userIds, false, range[0], range[1]);
+        if (summary == null) {
+            summary = new EmploymentSummaryRow();
+        }
+
+        long recordCount = valueOf(summary.getTotal());
+        long employedCount = valueOf(summary.getEmployedCount())
+                + valueOf(summary.getFlexibleCount())
+                + valueOf(summary.getEntrepreneurCount());
+        boolean selfScope = SCOPE_SELF.equals(scopeType);
+        long studentCount = selfScope
+                ? 1
+                : (userIds.isEmpty() ? 0 : dashboardMapper.countStudentsByUserIds(userIds));
+
+        PersonalEmploymentView employment = new PersonalEmploymentView(
+                recordCount,
+                employedCount,
+                rate(employedCount, recordCount),
+                summary.getAverageSalary(),
+                RATE_DEFINITION);
+
+        return new PersonalDashboardView(
+                scopeType,
+                personalScopeDescription(scopeType, scope, userIds.size(), studentCount),
+                studentCount,
+                employment,
+                personalModules(userIds),
+                DATA_MODE_REAL,
+                recordCount > 0 ? null : "当前数据范围内暂无就业记录，本接口只返回真实数据，不回退全校演示数据。");
+    }
+
+    private List<PersonalModuleStatView> personalModules(List<Long> userIds) {
+        List<PersonalModuleStatView> modules = new ArrayList<>();
+        modules.add(moduleStat("resume", "简历", "resume",
+                () -> userIds.isEmpty() ? 0L : dashboardMapper.countResumeByUserIds(userIds)));
+        modules.add(moduleStat("jobApplication", "岗位申请", "job_application",
+                () -> userIds.isEmpty() ? 0L : dashboardMapper.countJobApplicationByUserIds(userIds)));
+        modules.add(moduleStat("interview", "AI 面试", "interview_session",
+                () -> userIds.isEmpty() ? 0L : dashboardMapper.countInterviewByUserIds(userIds)));
+        modules.add(moduleStat("internship", "实习申请", "internship_application",
+                () -> userIds.isEmpty() ? 0L : dashboardMapper.countInternshipByUserIds(userIds)));
+        return modules;
+    }
+
+    private PersonalModuleStatView moduleStat(
+            String key,
+            String label,
+            String tableName,
+            LongSupplier counter) {
+        if (dashboardMapper.countTable(tableName) <= 0) {
+            return new PersonalModuleStatView(
+                    key, label, null, false, "对应模块数据表尚未接入，暂不展示统计");
+        }
+        try {
+            return new PersonalModuleStatView(key, label, counter.getAsLong(), true, null);
+        } catch (DataAccessException exception) {
+            LOGGER.warn("个人看板模块 {} 统计失败: {}", key, exception.getMessage());
+            return new PersonalModuleStatView(key, label, null, false, "数据表结构暂不兼容，统计不可用");
+        }
+    }
+
+    private String resolveScopeType(Set<String> roleCodes) {
+        if (roleCodes.contains(RoleCode.COLLEGE_ADMIN.name())) {
+            return SCOPE_COLLEGE_ADMIN;
+        }
+        if (roleCodes.contains(RoleCode.COUNSELOR.name())) {
+            return SCOPE_COUNSELOR;
+        }
+        if (roleCodes.contains(RoleCode.STUDENT.name())) {
+            return SCOPE_SELF;
+        }
+        throw new BizException(ResultCode.FORBIDDEN, "仅学生、辅导员和院系管理员可访问个人数据统计");
+    }
+
+    private String personalScopeDescription(
+            String scopeType, DataScopeSnapshot scope, int accessibleUserCount, long studentCount) {
+        return switch (scopeType) {
+            case SCOPE_COLLEGE_ADMIN -> "数据范围：授权院系（"
+                    + scope.managedCollegeIds().size() + " 个院系）下的 "
+                    + studentCount + " 名学生";
+            case SCOPE_COUNSELOR -> "数据范围：所带班级（"
+                    + scope.managedClassIds().size() + " 个班级）下的 "
+                    + studentCount + " 名学生";
+            default -> accessibleUserCount <= 1
+                    ? "数据范围：本人简历、岗位申请、面试与实习数据"
+                    : "数据范围：本人及关联的 " + accessibleUserCount + " 个账号数据";
+        };
     }
 
     private Dataset resolveDataset(Long userId, LocalDate startDate, LocalDate endDate) {
