@@ -785,8 +785,9 @@ public class InternshipServiceImpl implements InternshipService {
     }
 
     /**
-     * 审批列表只展示「当前节点属于本人角色」的待办，避免辅导员看到企业节点等无法操作的记录。
-     * 学生或显式查询非「审批中」状态时不做限制。
+     * 审批待办列表只展示「当前节点属于本人角色」的记录，避免辅导员看到企业节点等无法操作的记录。
+     * 仅在显式查询「审批中」（status=IN_REVIEW）时生效；日志下拉、全部状态等不带该条件的查询不做节点限制，
+     * 否则已结束（COMPLETED）等历史申请会被错误过滤，导致辅导员/导师无法查看和批阅历史日志。
      */
     private void applyActionableNodeFilter(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<InternshipApplication> wrapper,
                                            JwtPrincipal principal, InternshipQuery query) {
@@ -799,7 +800,8 @@ public class InternshipServiceImpl implements InternshipService {
         if (!hr && !counselor && !collegeAdmin) {
             return;
         }
-        if (StringUtils.hasText(query.getStatus()) && parseStatus(query.getStatus()) != InternshipStatus.IN_REVIEW) {
+        if (!StringUtils.hasText(query.getStatus())
+                || parseStatus(query.getStatus()) != InternshipStatus.IN_REVIEW) {
             return;
         }
         List<String> nodeCodes = new ArrayList<>();
