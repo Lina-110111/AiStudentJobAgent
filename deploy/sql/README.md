@@ -45,3 +45,9 @@
 2. `19-demo-scope-data.sql`：在 `17-demo-accounts.sql` 基础上补充演示账号的邮箱验证状态、学生档案、辅导员带班、HR 企业归属和院系管理员院系范围，用于个人数据统计的数据范围联调。只写演示数据，可重复执行。
 
 `GET /api/v1/dashboard/personal` 只返回当前账号数据范围内的真实数据，不回退全校演示数据；其他角色调用返回 403。
+
+## 实习管理模块第二阶段脚本（成员4）
+
+1. `20-internship-company-job.sql`：为 `internship_application` 增加可空的 `company_id`、`job_id` 逻辑关联字段，以及 `(company_id, status)`、`job_id` 两个索引；历史数据通过 `company_name`、`position_name` 快照保留，脚本可重复执行。字段与索引变更待组长确认后，再在共享库统一执行。
+2. 演示账号与数据范围沿用 `17-demo-accounts.sql`、`19-demo-scope-data.sql`。本地演示用的企业扩充、旧账号到 demo 账号的一次性数据映射、辅导员带班去重等整理脚本不纳入正式迁移，由组长统一评估。
+3. 实习申请的企业、岗位由服务端校验并生成名称快照；导师、辅导员由服务端推导，不再接受学生传入的 `mentorId`、`counselorId`。
