@@ -9,12 +9,17 @@ import com.campus.jobagent.modules.internship.dto.InternshipQuery;
 import com.campus.jobagent.modules.internship.dto.LogReviewRequest;
 import com.campus.jobagent.modules.internship.vo.EvaluationSummaryView;
 import com.campus.jobagent.modules.internship.vo.InternshipActionResultView;
+import com.campus.jobagent.modules.internship.vo.InternshipCompanyView;
 import com.campus.jobagent.modules.internship.vo.InternshipDetailView;
 import com.campus.jobagent.modules.internship.vo.InternshipListItemView;
 import com.campus.jobagent.modules.internship.vo.InternshipLogView;
 import com.campus.jobagent.security.JwtPrincipal;
 
+import java.util.List;
+
 public interface InternshipService {
+
+    List<InternshipCompanyView> listCompanies();
 
     PageResult<InternshipListItemView> pageApplications(InternshipQuery query, JwtPrincipal principal);
 

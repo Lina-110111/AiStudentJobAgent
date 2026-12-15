@@ -15,6 +15,8 @@ public record InternshipListItemView(
         LocalDate endDate,
         String status,
         String currentNodeName,
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+        Long companyId,
+        Long jobId
 ) {
 }

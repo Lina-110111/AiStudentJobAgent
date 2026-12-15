@@ -9,6 +9,7 @@ import com.campus.jobagent.modules.internship.dto.InternshipLogRequest;
 import com.campus.jobagent.modules.internship.dto.InternshipQuery;
 import com.campus.jobagent.modules.internship.entity.InternshipApplication;
 import com.campus.jobagent.modules.internship.entity.InternshipEvaluation;
+import com.campus.jobagent.modules.internship.entity.WorkflowDefinition;
 import com.campus.jobagent.modules.internship.entity.WorkflowInstance;
 import com.campus.jobagent.modules.internship.entity.WorkflowNode;
 import com.campus.jobagent.modules.internship.enums.EvaluationType;
@@ -24,15 +25,27 @@ import com.campus.jobagent.modules.internship.mapper.WorkflowDefinitionMapper;
 import com.campus.jobagent.modules.internship.mapper.WorkflowInstanceMapper;
 import com.campus.jobagent.modules.internship.mapper.WorkflowNodeMapper;
 import com.campus.jobagent.modules.internship.vo.EvaluationSummaryView;
+import com.campus.jobagent.modules.internship.vo.InternshipCompanyView;
+import com.campus.jobagent.modules.job.entity.CompanyRef;
+import com.campus.jobagent.modules.job.entity.JobPost;
+import com.campus.jobagent.modules.job.enums.JobStatus;
+import com.campus.jobagent.modules.job.mapper.CompanyRefMapper;
+import com.campus.jobagent.modules.job.mapper.JobPostMapper;
 import com.campus.jobagent.modules.user.entity.SysUser;
+import com.campus.jobagent.modules.user.mapper.CompanyUserMapper;
 import com.campus.jobagent.modules.user.mapper.StudentProfileMapper;
 import com.campus.jobagent.modules.user.mapper.SysUserMapper;
 import com.campus.jobagent.modules.user.service.DataScopeService;
 import com.campus.jobagent.security.JwtPrincipal;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.math.BigDecimal;
@@ -65,12 +78,24 @@ class InternshipServiceImplTest {
     private StudentProfileMapper studentProfileMapper;
     private SysUserMapper sysUserMapper;
     private DataScopeService dataScopeService;
+    private CompanyRefMapper companyRefMapper;
+    private JobPostMapper jobPostMapper;
+    private CompanyUserMapper companyUserMapper;
     private InternshipServiceImpl service;
 
     private static final JwtPrincipal STUDENT =
             new JwtPrincipal(1L, "student1", "STUDENT", List.of("STUDENT"), "jti-student");
     private static final JwtPrincipal COUNSELOR =
             new JwtPrincipal(3L, "counselor1", "COUNSELOR", List.of("COUNSELOR"), "jti-counselor");
+
+    @BeforeAll
+    static void initTableInfo() {
+        MapperBuilderAssistant assistant =
+                new MapperBuilderAssistant(new MybatisConfiguration(), "");
+        assistant.setCurrentNamespace("internship-test");
+        TableInfoHelper.initTableInfo(assistant, InternshipApplication.class);
+        TableInfoHelper.initTableInfo(assistant, WorkflowInstance.class);
+    }
 
     @BeforeEach
     void setUp() {
@@ -86,6 +111,9 @@ class InternshipServiceImplTest {
         studentProfileMapper = Mockito.mock(StudentProfileMapper.class);
         sysUserMapper = Mockito.mock(SysUserMapper.class);
         dataScopeService = Mockito.mock(DataScopeService.class);
+        companyRefMapper = Mockito.mock(CompanyRefMapper.class);
+        jobPostMapper = Mockito.mock(JobPostMapper.class);
+        companyUserMapper = Mockito.mock(CompanyUserMapper.class);
         service = new InternshipServiceImpl(
                 applicationMapper,
                 definitionMapper,
@@ -98,7 +126,10 @@ class InternshipServiceImplTest {
                 orgInfoMapper,
                 studentProfileMapper,
                 sysUserMapper,
-                dataScopeService);
+                dataScopeService,
+                companyRefMapper,
+                jobPostMapper,
+                companyUserMapper);
     }
 
     private static InternshipApplication application(InternshipStatus status) {
@@ -137,7 +168,7 @@ class InternshipServiceImplTest {
     @DisplayName("开始日期晚于结束日期时拒绝创建，且不落库")
     void createRejectsReversedPeriod() {
         InternshipApplyRequest request = new InternshipApplyRequest(
-                "成都天府软件有限公司", "Java 后端开发实习生", "演示企业HR", 2L, 3L,
+                null, null, "Java 后端开发实习生", "演示企业HR",
                 LocalDate.of(2027, 1, 10), LocalDate.of(2026, 12, 10), "说明");
 
         BizException exception = assertThrows(BizException.class,
@@ -152,7 +183,7 @@ class InternshipServiceImplTest {
     void createRejectsDuplicateActiveApplication() {
         when(applicationMapper.selectCount(any())).thenReturn(1L);
         InternshipApplyRequest request = new InternshipApplyRequest(
-                "成都天府软件有限公司", "Java 后端开发实习生", "演示企业HR", 2L, 3L,
+                null, null, "Java 后端开发实习生", "演示企业HR",
                 LocalDate.of(2026, 12, 10), LocalDate.of(2027, 3, 1), "说明");
 
         BizException exception = assertThrows(BizException.class,
@@ -270,6 +301,132 @@ class InternshipServiceImplTest {
         service.pageApplications(query, COUNSELOR);
 
         verify(instanceMapper, Mockito.times(1)).selectList(any());
+    }
+
+    @Test
+    @DisplayName("学生申请页可获取启用企业下拉数据")
+    void listCompaniesReturnsEnabledCompanies() {
+        CompanyRef company = new CompanyRef();
+        company.setId(1L);
+        company.setCompanyName("演示企业");
+        company.setStatus(1);
+        when(companyRefMapper.selectList(any())).thenReturn(List.of(company));
+
+        List<InternshipCompanyView> result = service.listCompanies();
+
+        assertEquals(1, result.size());
+        assertEquals(1L, result.get(0).id());
+        assertEquals("演示企业", result.get(0).companyName());
+    }
+
+    @Test
+    @DisplayName("企业不存在或停用时拒绝创建")
+    void createRejectsUnknownCompany() {
+        when(companyRefMapper.selectById(99L)).thenReturn(null);
+        InternshipApplyRequest request = new InternshipApplyRequest(
+                99L, null, "Java 后端开发实习生", null,
+                LocalDate.of(2026, 12, 16), LocalDate.of(2027, 3, 1), "说明");
+
+        BizException exception = assertThrows(BizException.class,
+                () -> service.createApplication(request, STUDENT));
+
+        assertEquals(ResultCode.PARAM_INVALID, exception.getResultCode());
+        verify(applicationMapper, never()).insert(any(InternshipApplication.class));
+    }
+
+    @Test
+    @DisplayName("关联岗位与所选企业不一致时拒绝创建")
+    void createRejectsJobCompanyMismatch() {
+        CompanyRef company = new CompanyRef();
+        company.setId(1L);
+        company.setCompanyName("演示企业");
+        company.setStatus(1);
+        when(companyRefMapper.selectById(1L)).thenReturn(company);
+
+        JobPost job = new JobPost();
+        job.setId(10L);
+        job.setCompanyId(2L);
+        job.setJobName("Java 后端开发实习生");
+        job.setStatus(JobStatus.PUBLISHED);
+        when(jobPostMapper.selectById(10L)).thenReturn(job);
+
+        InternshipApplyRequest request = new InternshipApplyRequest(
+                1L, 10L, null, null,
+                LocalDate.of(2026, 12, 16), LocalDate.of(2027, 3, 1), "说明");
+
+        BizException exception = assertThrows(BizException.class,
+                () -> service.createApplication(request, STUDENT));
+
+        assertEquals(ResultCode.PARAM_INVALID, exception.getResultCode());
+        verify(applicationMapper, never()).insert(any(InternshipApplication.class));
+    }
+
+    @Test
+    @DisplayName("其他企业的 HR 不能审批本企业申请（跨企业越权 403）")
+    void approveRejectsHrFromOtherCompany() {
+        InternshipApplication app = application(InternshipStatus.IN_REVIEW);
+        app.setCompanyId(1L);
+        app.setMentorId(null);
+        when(applicationMapper.selectById(1L)).thenReturn(app);
+        when(instanceMapper.selectOne(any())).thenReturn(instance(WorkflowStatus.RUNNING, "COMPANY_REVIEW"));
+        when(companyUserMapper.selectCompanyIdsByUserId(2L)).thenReturn(List.of(99L));
+
+        JwtPrincipal hr = new JwtPrincipal(2L, "hr1", "HR", List.of("HR"), "jti-hr");
+        BizException exception = assertThrows(BizException.class,
+                () -> service.approve(1L, new ApprovalRequest("跨企业审批"), hr));
+
+        assertEquals(ResultCode.FORBIDDEN, exception.getResultCode());
+    }
+
+    @Test
+    @DisplayName("企业节点审批通过时审批 HR 认领为导师，未填姓名时用 HR 姓名补全")
+    void approveAssignsHrAsMentor() {
+        InternshipApplication app = application(InternshipStatus.IN_REVIEW);
+        app.setCompanyId(1L);
+        app.setMentorId(null);
+        app.setMentorName(null);
+        when(applicationMapper.selectById(1L)).thenReturn(app);
+        when(instanceMapper.selectOne(any())).thenReturn(instance(WorkflowStatus.RUNNING, "COMPANY_REVIEW"));
+        WorkflowDefinition definition = new WorkflowDefinition();
+        definition.setId(1L);
+        when(definitionMapper.selectOne(any())).thenReturn(definition);
+        when(nodeMapper.selectOne(any())).thenReturn(node("COMPANY_REVIEW", "COUNSELOR_REVIEW"));
+        when(instanceMapper.update(any(), any())).thenReturn(1);
+        when(companyUserMapper.selectCompanyIdsByUserId(2L)).thenReturn(List.of(1L));
+        when(sysUserMapper.selectById(2L)).thenReturn(user(2L, "演示企业HR"));
+
+        JwtPrincipal hr = new JwtPrincipal(2L, "hr1", "HR", List.of("HR"), "jti-hr");
+        service.approve(1L, new ApprovalRequest("同意"), hr);
+
+        ArgumentCaptor<InternshipApplication> captor = ArgumentCaptor.forClass(InternshipApplication.class);
+        verify(applicationMapper).updateById(captor.capture());
+        assertEquals(2L, captor.getValue().getMentorId());
+        assertEquals("演示企业HR", captor.getValue().getMentorName());
+    }
+
+    @Test
+    @DisplayName("学生已填写外部导师姓名时，审批认领不覆盖该姓名快照")
+    void approveKeepsStudentMentorName() {
+        InternshipApplication app = application(InternshipStatus.IN_REVIEW);
+        app.setCompanyId(1L);
+        app.setMentorId(null);
+        app.setMentorName("张经理");
+        when(applicationMapper.selectById(1L)).thenReturn(app);
+        when(instanceMapper.selectOne(any())).thenReturn(instance(WorkflowStatus.RUNNING, "COMPANY_REVIEW"));
+        WorkflowDefinition definition = new WorkflowDefinition();
+        definition.setId(1L);
+        when(definitionMapper.selectOne(any())).thenReturn(definition);
+        when(nodeMapper.selectOne(any())).thenReturn(node("COMPANY_REVIEW", "COUNSELOR_REVIEW"));
+        when(instanceMapper.update(any(), any())).thenReturn(1);
+        when(companyUserMapper.selectCompanyIdsByUserId(2L)).thenReturn(List.of(1L));
+
+        JwtPrincipal hr = new JwtPrincipal(2L, "hr1", "HR", List.of("HR"), "jti-hr");
+        service.approve(1L, new ApprovalRequest("同意"), hr);
+
+        ArgumentCaptor<InternshipApplication> captor = ArgumentCaptor.forClass(InternshipApplication.class);
+        verify(applicationMapper).updateById(captor.capture());
+        assertEquals(2L, captor.getValue().getMentorId());
+        assertEquals("张经理", captor.getValue().getMentorName());
     }
 
     private static InternshipEvaluation evaluation(EvaluationType type, Long evaluatorId, String score) {

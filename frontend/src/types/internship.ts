@@ -25,6 +25,8 @@ export interface InternshipListItem {
   status: InternshipStatus
   currentNodeName: string | null
   createdAt: string | null
+  companyId: number | null
+  jobId: number | null
 }
 
 export interface WorkflowNodeInfo {
@@ -90,6 +92,8 @@ export interface InternshipDetail {
   actions: InternshipActions
   logCount: number
   evaluation: EvaluationSummary | null
+  companyId: number | null
+  jobId: number | null
 }
 
 export interface InternshipActionResult {
@@ -112,12 +116,16 @@ export interface InternshipLogItem {
   createdAt: string | null
 }
 
-export interface InternshipApplyPayload {
+export interface InternshipCompanyOption {
+  id: number
   companyName: string
+}
+
+export interface InternshipApplyPayload {
+  companyId: number | null
+  jobId: number | null
   positionName: string
   mentorName: string | null
-  mentorId: number | null
-  counselorId: number | null
   startDate: string
   endDate: string
   description: string | null

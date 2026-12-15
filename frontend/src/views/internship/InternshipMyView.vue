@@ -21,6 +21,8 @@ import {
 } from 'element-plus'
 
 import { internshipApi } from '@/api/internship'
+import { jobApi } from '@/api/job'
+import type { JobPostItem } from '@/types/job'
 import AppButton from '@/components/common/AppButton.vue'
 import AppDialog from '@/components/common/AppDialog.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
@@ -30,6 +32,7 @@ import { useAuthStore } from '@/stores/auth'
 import {
   INTERNSHIP_STATUS_OPTIONS,
   type InternshipApplyPayload,
+  type InternshipCompanyOption,
   type InternshipListItem,
   type InternshipStatus
 } from '@/types/internship'
@@ -46,7 +49,8 @@ const canResubmit = computed(() => authStore.hasPermission('api.internship.resub
 const canDetail = computed(() => authStore.hasPermission('page.internship.detail'))
 
 interface ApplyFormState {
-  companyName: string
+  companyId: number | null
+  jobId: number | null
   positionName: string
   mentorName: string
   startDate: string
@@ -61,6 +65,10 @@ const page = ref(1)
 const size = ref(10)
 const query = reactive({ status: '', keyword: '' })
 
+const companies = ref<InternshipCompanyOption[]>([])
+const jobs = ref<JobPostItem[]>([])
+const jobsLoading = ref(false)
+
 const dialogVisible = ref(false)
 const editingId = ref<number | null>(null)
 const saving = ref(false)
@@ -68,15 +76,20 @@ const formRef = ref<FormInstance>()
 const form = reactive<ApplyFormState>(emptyForm())
 
 const rules: FormRules = {
-  companyName: [{ required: true, message: '请输入实习企业名称', trigger: 'blur' }],
-  positionName: [{ required: true, message: '请输入实习岗位名称', trigger: 'blur' }],
+  companyId: [{ required: true, message: '请选择实习企业', trigger: 'change' }],
+  positionName: [{ required: true, message: '请填写实习岗位名称', trigger: 'blur' }],
   startDate: [{ required: true, message: '请选择开始日期', trigger: 'change' }],
   endDate: [{ required: true, message: '请选择结束日期', trigger: 'change' }]
 }
 
+const filteredJobs = computed(() =>
+  form.companyId === null ? [] : jobs.value.filter((item) => item.companyId === form.companyId)
+)
+
 function emptyForm(): ApplyFormState {
   return {
-    companyName: '',
+    companyId: null,
+    jobId: null,
     positionName: '',
     mentorName: '',
     startDate: '',
@@ -87,15 +100,44 @@ function emptyForm(): ApplyFormState {
 
 function buildPayload(): InternshipApplyPayload {
   return {
-    companyName: form.companyName.trim(),
+    companyId: form.companyId,
+    jobId: form.jobId,
     positionName: form.positionName.trim(),
     mentorName: form.mentorName.trim() || null,
-    mentorId: null,
-    counselorId: null,
     startDate: form.startDate,
     endDate: form.endDate,
     description: form.description.trim() || null
   }
+}
+
+async function loadOptions() {
+  if (companies.value.length > 0) {
+    return
+  }
+  jobsLoading.value = true
+  try {
+    const [companyResult, jobResult] = await Promise.all([
+      internshipApi.listCompanies(),
+      jobApi.pageJobs({ page: 1, size: 200 })
+    ])
+    companies.value = companyResult
+    jobs.value = jobResult.records
+  } catch {
+    companies.value = []
+    jobs.value = []
+  } finally {
+    jobsLoading.value = false
+  }
+}
+
+function handleCompanyChange() {
+  form.jobId = null
+  form.positionName = ''
+}
+
+function handleJobChange(jobId: number | null) {
+  const job = jobs.value.find((item) => item.id === jobId)
+  form.positionName = job?.jobName ?? ''
 }
 
 async function loadRows() {
@@ -136,24 +178,36 @@ function handlePageChange(currentPage: number, pageSize: number) {
   void loadRows()
 }
 
-function openCreate() {
+async function openCreate() {
   editingId.value = null
   Object.assign(form, emptyForm())
   dialogVisible.value = true
+  await loadOptions()
   formRef.value?.clearValidate()
 }
 
-function openEdit(row: InternshipListItem) {
+async function openEdit(row: InternshipListItem) {
   editingId.value = row.id
   Object.assign(form, {
-    companyName: row.companyName,
+    ...emptyForm(),
+    companyId: row.companyId,
+    jobId: row.jobId,
     positionName: row.positionName,
-    mentorName: '',
     startDate: row.startDate ?? '',
-    endDate: row.endDate ?? '',
-    description: ''
+    endDate: row.endDate ?? ''
   })
   dialogVisible.value = true
+  await loadOptions()
+  try {
+    const detail = await internshipApi.detail(row.id)
+    form.companyId = detail.companyId
+    form.jobId = detail.jobId
+    form.positionName = detail.positionName
+    form.mentorName = detail.mentorName ?? ''
+    form.description = detail.description ?? ''
+  } catch {
+    // 详情加载失败时保留列表行数据，错误提示由拦截器统一处理
+  }
   formRef.value?.clearValidate()
 }
 
@@ -216,6 +270,7 @@ const canUsePage = computed(() => canView.value)
 onMounted(() => {
   if (canUsePage.value) {
     void loadRows()
+    void loadOptions()
   }
 })
 </script>
@@ -323,11 +378,49 @@ onMounted(() => {
       @confirm="submitForm"
     >
       <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
-        <el-form-item label="实习企业" prop="companyName">
-          <el-input v-model="form.companyName" maxlength="100" show-word-limit placeholder="如：成都天府软件有限公司" />
+        <el-form-item label="实习企业" prop="companyId">
+          <el-select
+            v-model="form.companyId"
+            filterable
+            placeholder="请选择实习企业"
+            style="width: 100%"
+            @change="handleCompanyChange"
+          >
+            <el-option
+              v-for="item in companies"
+              :key="item.id"
+              :label="item.companyName"
+              :value="item.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="关联岗位">
+          <el-select
+            v-model="form.jobId"
+            filterable
+            clearable
+            :loading="jobsLoading"
+            :disabled="form.companyId === null"
+            :placeholder="form.companyId === null ? '请先选择企业' : '选填，可关联已发布岗位'"
+            style="width: 100%"
+            @change="handleJobChange"
+          >
+            <el-option
+              v-for="item in filteredJobs"
+              :key="item.id"
+              :label="item.jobName"
+              :value="item.id"
+            />
+          </el-select>
         </el-form-item>
         <el-form-item label="实习岗位" prop="positionName">
-          <el-input v-model="form.positionName" maxlength="100" show-word-limit placeholder="如：后端开发实习生" />
+          <el-input
+            v-model="form.positionName"
+            maxlength="100"
+            show-word-limit
+            :disabled="form.jobId !== null"
+            :placeholder="form.jobId !== null ? '已自动带入岗位名称' : '如：后端开发实习生'"
+          />
         </el-form-item>
         <el-form-item label="企业导师">
           <el-input v-model="form.mentorName" maxlength="50" placeholder="选填，填写导师姓名便于对接" />

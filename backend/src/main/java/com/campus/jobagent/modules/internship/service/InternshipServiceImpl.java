@@ -37,13 +37,20 @@ import com.campus.jobagent.modules.internship.vo.EvaluationItemView;
 import com.campus.jobagent.modules.internship.vo.EvaluationSummaryView;
 import com.campus.jobagent.modules.internship.vo.InternshipActionResultView;
 import com.campus.jobagent.modules.internship.vo.InternshipActionsView;
+import com.campus.jobagent.modules.internship.vo.InternshipCompanyView;
 import com.campus.jobagent.modules.internship.vo.InternshipDetailView;
 import com.campus.jobagent.modules.internship.vo.InternshipListItemView;
 import com.campus.jobagent.modules.internship.vo.InternshipLogView;
 import com.campus.jobagent.modules.internship.vo.WorkflowNodeView;
+import com.campus.jobagent.modules.job.entity.CompanyRef;
+import com.campus.jobagent.modules.job.entity.JobPost;
+import com.campus.jobagent.modules.job.enums.JobStatus;
+import com.campus.jobagent.modules.job.mapper.CompanyRefMapper;
+import com.campus.jobagent.modules.job.mapper.JobPostMapper;
 import com.campus.jobagent.modules.user.entity.StudentProfile;
 import com.campus.jobagent.modules.user.entity.SysUser;
 import com.campus.jobagent.modules.user.enums.RoleCode;
+import com.campus.jobagent.modules.user.mapper.CompanyUserMapper;
 import com.campus.jobagent.modules.user.mapper.StudentProfileMapper;
 import com.campus.jobagent.modules.user.mapper.SysUserMapper;
 import com.campus.jobagent.modules.user.service.DataScopeService;
@@ -110,6 +117,12 @@ public class InternshipServiceImpl implements InternshipService {
 
     private final DataScopeService dataScopeService;
 
+    private final CompanyRefMapper companyRefMapper;
+
+    private final JobPostMapper jobPostMapper;
+
+    private final CompanyUserMapper companyUserMapper;
+
     @Value("${app.internship.evaluation-weight.company:0.5}")
     private BigDecimal weightCompany = new BigDecimal("0.5");
 
@@ -131,7 +144,10 @@ public class InternshipServiceImpl implements InternshipService {
             OrgInfoMapper orgInfoMapper,
             StudentProfileMapper studentProfileMapper,
             SysUserMapper sysUserMapper,
-            DataScopeService dataScopeService) {
+            DataScopeService dataScopeService,
+            CompanyRefMapper companyRefMapper,
+            JobPostMapper jobPostMapper,
+            CompanyUserMapper companyUserMapper) {
         this.applicationMapper = applicationMapper;
         this.definitionMapper = definitionMapper;
         this.instanceMapper = instanceMapper;
@@ -144,6 +160,20 @@ public class InternshipServiceImpl implements InternshipService {
         this.studentProfileMapper = studentProfileMapper;
         this.sysUserMapper = sysUserMapper;
         this.dataScopeService = dataScopeService;
+        this.companyRefMapper = companyRefMapper;
+        this.jobPostMapper = jobPostMapper;
+        this.companyUserMapper = companyUserMapper;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<InternshipCompanyView> listCompanies() {
+        return companyRefMapper.selectList(Wrappers.<CompanyRef>lambdaQuery()
+                        .eq(CompanyRef::getStatus, 1)
+                        .orderByAsc(CompanyRef::getId))
+                .stream()
+                .map(company -> new InternshipCompanyView(company.getId(), company.getCompanyName()))
+                .toList();
     }
 
     @Override
@@ -212,7 +242,9 @@ public class InternshipServiceImpl implements InternshipService {
                     application.getEndDate(),
                     application.getStatus() == null ? null : application.getStatus().name(),
                     currentNodeName,
-                    application.getCreatedAt()));
+                    application.getCreatedAt(),
+                    application.getCompanyId(),
+                    application.getJobId()));
         }
         return new PageResult<>(views, page.getTotal(), page.getCurrent(), page.getSize());
     }
@@ -231,13 +263,12 @@ public class InternshipServiceImpl implements InternshipService {
             throw new BizException(ResultCode.CONFLICT, "已有进行中的实习申请，请先完成或撤回");
         }
 
+        ResolvedInternship resolved = resolveCompanyAndJob(request);
         InternshipApplication application = new InternshipApplication();
         application.setStudentId(principal.userId());
-        fillApplication(application, request);
+        applyRequest(application, request, resolved);
         application.setStatus(InternshipStatus.IN_REVIEW);
-        if (application.getCounselorId() == null) {
-            application.setCounselorId(resolveCounselorId(principal.userId()));
-        }
+        application.setCounselorId(resolveCounselorId(principal.userId()));
         applicationMapper.insert(application);
 
         WorkflowInstance instance = startWorkflow(application, principal.userId());
@@ -266,7 +297,9 @@ public class InternshipServiceImpl implements InternshipService {
             throw new BizException(ResultCode.CONFLICT, "当前状态不允许修改申请");
         }
         validatePeriod(request.startDate(), request.endDate());
-        fillApplication(application, request);
+        ResolvedInternship resolved = resolveCompanyAndJob(request);
+        applyRequest(application, request, resolved);
+        application.setCounselorId(resolveCounselorId(application.getStudentId()));
         applicationMapper.updateById(application);
         return toActionResult(application, loadInstance(application.getId()));
     }
@@ -329,6 +362,16 @@ public class InternshipServiceImpl implements InternshipService {
             if (instanceRows == 0) {
                 throw new BizException(ResultCode.CONFLICT, "审批状态已变化，请刷新后重试");
             }
+        }
+        if (NODE_COMPANY.equals(node.getNodeCode()) && application.getMentorId() == null) {
+            application.setMentorId(principal.userId());
+            if (!StringUtils.hasText(application.getMentorName())) {
+                SysUser mentor = sysUserMapper.selectById(principal.userId());
+                if (mentor != null && StringUtils.hasText(mentor.getRealName())) {
+                    application.setMentorName(mentor.getRealName());
+                }
+            }
+            applicationMapper.updateById(application);
         }
         record(instance.getId(), node.getNodeCode(), principal.userId(), ApprovalAction.APPROVE,
                 textOrNull(request == null ? null : request.comment()));
@@ -481,9 +524,7 @@ public class InternshipServiceImpl implements InternshipService {
             throw new BizException(ResultCode.NOT_FOUND, "实习日志不存在");
         }
         InternshipApplication application = loadApplication(log.getInternshipId());
-        boolean mentor = hasRole(principal, RoleCode.HR)
-                && (application.getMentorId() == null
-                || application.getMentorId().equals(principal.userId()));
+        boolean mentor = hrCanAccess(application, principal);
         boolean counselor = hasRole(principal, RoleCode.COUNSELOR)
                 && (application.getCounselorId() != null
                 && application.getCounselorId().equals(principal.userId())
@@ -612,7 +653,9 @@ public class InternshipServiceImpl implements InternshipService {
                 timeline,
                 actions,
                 logCount,
-                evaluation);
+                evaluation,
+                application.getCompanyId(),
+                application.getJobId());
     }
 
     private List<ApprovalRecordView> buildTimeline(WorkflowInstance instance) {
@@ -752,10 +795,12 @@ public class InternshipServiceImpl implements InternshipService {
         }
         if (onlyMine) {
             if (hr) {
-                wrapper.and(inner -> inner.eq(InternshipApplication::getMentorId, principal.userId())
-                        .or().isNull(InternshipApplication::getMentorId));
+                applyHrScope(wrapper, principal);
             } else if (counselor) {
-                wrapper.eq(InternshipApplication::getCounselorId, principal.userId());
+                Set<Long> scope = dataScopeService.getAccessibleUserIds(principal.userId());
+                wrapper.and(inner -> inner
+                        .eq(InternshipApplication::getCounselorId, principal.userId())
+                        .or().in(!scope.isEmpty(), InternshipApplication::getStudentId, scope));
             } else if (collegeAdmin) {
                 Set<Long> scope = dataScopeService.getAccessibleUserIds(principal.userId());
                 wrapper.in(InternshipApplication::getStudentId, scope.isEmpty() ? Set.of(-1L) : scope);
@@ -766,8 +811,7 @@ public class InternshipServiceImpl implements InternshipService {
             return;
         }
         if (hr && !counselor && !collegeAdmin) {
-            wrapper.and(inner -> inner.eq(InternshipApplication::getMentorId, principal.userId())
-                    .or().isNull(InternshipApplication::getMentorId));
+            applyHrScope(wrapper, principal);
             return;
         }
         if (counselor || collegeAdmin) {
@@ -831,9 +875,7 @@ public class InternshipServiceImpl implements InternshipService {
         if (principal.userId().equals(application.getStudentId())) {
             return;
         }
-        if (hasRole(principal, RoleCode.HR)
-                && (application.getMentorId() == null
-                || application.getMentorId().equals(principal.userId()))) {
+        if (hrCanAccess(application, principal)) {
             return;
         }
         if (hasRole(principal, RoleCode.COUNSELOR)
@@ -874,9 +916,7 @@ public class InternshipServiceImpl implements InternshipService {
         }
         switch (nodeCode) {
             case NODE_COMPANY -> {
-                return hasRole(principal, RoleCode.HR)
-                        && (application.getMentorId() == null
-                        || application.getMentorId().equals(principal.userId()));
+                return hrCanAccess(application, principal);
             }
             case NODE_COUNSELOR -> {
                 return hasRole(principal, RoleCode.COUNSELOR)
@@ -898,9 +938,7 @@ public class InternshipServiceImpl implements InternshipService {
         if (principal.userId().equals(application.getStudentId())) {
             return EvaluationType.STUDENT;
         }
-        if (hasRole(principal, RoleCode.HR)
-                && (application.getMentorId() == null
-                || application.getMentorId().equals(principal.userId()))) {
+        if (hrCanAccess(application, principal)) {
             return EvaluationType.COMPANY;
         }
         if (hasRole(principal, RoleCode.COUNSELOR, RoleCode.COLLEGE_ADMIN)
@@ -917,17 +955,93 @@ public class InternshipServiceImpl implements InternshipService {
 
     // ---------------------------------------------------------------- 工具
 
-    private void fillApplication(InternshipApplication application, InternshipApplyRequest request) {
-        application.setCompanyName(request.companyName().trim());
-        application.setPositionName(request.positionName().trim());
+    private void applyRequest(InternshipApplication application, InternshipApplyRequest request,
+                              ResolvedInternship resolved) {
+        application.setCompanyId(resolved.companyId());
+        application.setCompanyName(resolved.companyName());
+        application.setJobId(resolved.jobId());
+        application.setPositionName(resolved.positionName());
         application.setMentorName(textOrNull(request.mentorName()));
-        application.setMentorId(request.mentorId());
-        if (request.counselorId() != null) {
-            application.setCounselorId(request.counselorId());
-        }
+        application.setMentorId(null);
         application.setStartDate(request.startDate());
         application.setEndDate(request.endDate());
         application.setDescription(textOrNull(request.description()));
+    }
+
+    private ResolvedInternship resolveCompanyAndJob(InternshipApplyRequest request) {
+        Long companyId = request.companyId();
+        String positionName = textOrNull(request.positionName());
+
+        if (request.jobId() != null) {
+            JobPost job = jobPostMapper.selectById(request.jobId());
+            if (job == null || job.getStatus() != JobStatus.PUBLISHED) {
+                throw new BizException(ResultCode.PARAM_INVALID, "关联岗位不存在或已下架");
+            }
+            if (companyId == null) {
+                companyId = job.getCompanyId();
+            } else if (!companyId.equals(job.getCompanyId())) {
+                throw new BizException(ResultCode.PARAM_INVALID, "关联岗位与所选企业不一致");
+            }
+            if (!StringUtils.hasText(positionName)) {
+                positionName = job.getJobName();
+            }
+        }
+
+        if (companyId == null) {
+            throw new BizException(ResultCode.PARAM_INVALID, "请选择实习企业");
+        }
+        CompanyRef company = companyRefMapper.selectById(companyId);
+        if (company == null || !Integer.valueOf(1).equals(company.getStatus())) {
+            throw new BizException(ResultCode.PARAM_INVALID, "实习企业不存在或已停用");
+        }
+        if (!StringUtils.hasText(positionName)) {
+            throw new BizException(ResultCode.PARAM_INVALID, "实习岗位不能为空");
+        }
+
+        return new ResolvedInternship(company.getId(), company.getCompanyName(),
+                request.jobId(), positionName.trim());
+    }
+
+    private List<Long> hrCompanyIds(JwtPrincipal principal) {
+        if (!hasRole(principal, RoleCode.HR)) {
+            return List.of();
+        }
+        List<Long> companyIds = companyUserMapper.selectCompanyIdsByUserId(principal.userId());
+        return companyIds == null ? List.of() : companyIds;
+    }
+
+    private boolean hrCanAccess(InternshipApplication application, JwtPrincipal principal) {
+        if (!hasRole(principal, RoleCode.HR)) {
+            return false;
+        }
+        if (application.getCompanyId() != null) {
+            boolean sameCompany = hrCompanyIds(principal).contains(application.getCompanyId());
+            if (!sameCompany) {
+                return false;
+            }
+            return application.getMentorId() == null
+                    || application.getMentorId().equals(principal.userId());
+        }
+        return application.getMentorId() != null
+                && application.getMentorId().equals(principal.userId());
+    }
+
+    private void applyHrScope(
+            com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<InternshipApplication> wrapper,
+            JwtPrincipal principal) {
+        List<Long> companyIds = hrCompanyIds(principal);
+        List<Long> safeCompanyIds = companyIds.isEmpty() ? List.of(-1L) : companyIds;
+        wrapper.and(scope -> scope
+                .and(sameCompany -> sameCompany
+                        .in(InternshipApplication::getCompanyId, safeCompanyIds)
+                        .and(mentor -> mentor.isNull(InternshipApplication::getMentorId)
+                                .or().eq(InternshipApplication::getMentorId, principal.userId())))
+                .or(legacy -> legacy.isNull(InternshipApplication::getCompanyId)
+                        .eq(InternshipApplication::getMentorId, principal.userId())));
+    }
+
+    private record ResolvedInternship(Long companyId, String companyName, Long jobId,
+                                      String positionName) {
     }
 
     private void validatePeriod(LocalDate startDate, LocalDate endDate) {
@@ -1031,6 +1145,10 @@ public class InternshipServiceImpl implements InternshipService {
     private Long resolveCounselorId(Long studentId) {
         StudentProfile profile = studentProfileMapper.selectByUserId(studentId);
         if (profile == null || profile.getClassId() == null) {
+            return null;
+        }
+        long counselorCount = counselorClassMapper.countByClassId(profile.getClassId());
+        if (counselorCount != 1L) {
             return null;
         }
         return counselorClassMapper.selectCounselorIdByClassId(profile.getClassId());
