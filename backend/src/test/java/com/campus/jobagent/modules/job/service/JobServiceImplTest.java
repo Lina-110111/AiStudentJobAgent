@@ -112,10 +112,10 @@ class JobServiceImplTest {
         ArgumentCaptor<JobApplication> captor = ArgumentCaptor.forClass(JobApplication.class);
         verify(jobApplicationMapper).insert(captor.capture());
         assertEquals(2L, captor.getValue().getResumeId());
-        assertEquals(3, captor.getValue().getResumeVersionNo());
+        assertEquals(31L, captor.getValue().getResumeVersionId());
         assertEquals(ApplicationStatus.PENDING, captor.getValue().getStatus());
         assertEquals("PENDING", view.status());
-        assertEquals(3, view.resumeVersionNo());
+        assertEquals(31L, view.resumeVersionId());
     }
 
     @Test

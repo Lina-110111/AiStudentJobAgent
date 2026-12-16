@@ -108,7 +108,7 @@ class JobReferenceQueryServiceTest {
         application.setJobId(5L);
         application.setStudentId(9L);
         application.setResumeId(2L);
-        application.setResumeVersionNo(3);
+        application.setResumeVersionId(31L);
         application.setStatus(ApplicationStatus.PENDING);
         application.setAppliedAt(LocalDateTime.now());
         when(jobApplicationMapper.selectList(any())).thenReturn(List.of(application));
@@ -119,7 +119,7 @@ class JobReferenceQueryServiceTest {
         assertTrue(reference.isPresent());
         assertEquals(88L, reference.get().applicationId());
         assertEquals(2L, reference.get().resumeId());
-        assertEquals(3, reference.get().resumeVersionNo());
+        assertEquals(31L, reference.get().resumeVersionId());
         assertEquals("PENDING", reference.get().status());
     }
 

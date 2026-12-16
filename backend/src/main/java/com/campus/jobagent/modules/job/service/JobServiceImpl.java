@@ -233,6 +233,7 @@ public class JobServiceImpl implements JobService {
 
         Long resumeId = request == null ? null : request.resumeId();
         StudentProfile profile = studentProfileMapper.selectByUserId(principal.userId());
+        Long resumeVersionId = null;
         Integer resumeVersionNo = null;
         String resumeTitle = null;
         JobMatchService.ProfileView view;
@@ -249,6 +250,7 @@ public class JobServiceImpl implements JobService {
                 dataSource = "学生个人档案（简历内容为空，已回退）";
             }
             resumeTitle = resume.title();
+            resumeVersionId = resume.versionId();
             resumeVersionNo = resume.versionNo();
         } else {
             view = JobMatchService.ProfileView.of(profile);
@@ -260,6 +262,7 @@ public class JobServiceImpl implements JobService {
         JobMatchRecord record = new JobMatchRecord();
         record.setStudentId(principal.userId());
         record.setJobId(job.getId());
+        record.setResumeVersionId(resumeVersionId);
         record.setMatchScore(outcome.matchScore());
         record.setMatchReason(outcome.reasonText());
         record.setImprovementSuggestion(outcome.suggestionText());
@@ -274,6 +277,7 @@ public class JobServiceImpl implements JobService {
                 companyName,
                 resumeId,
                 resumeTitle,
+                resumeVersionId,
                 resumeVersionNo,
                 outcome.matchScore(),
                 outcome.skillMatch(),
@@ -311,7 +315,7 @@ public class JobServiceImpl implements JobService {
             existing.setStatus(ApplicationStatus.PENDING);
             existing.setAppliedAt(LocalDateTime.now());
             existing.setResumeId(resume.resumeId());
-            existing.setResumeVersionNo(resume.versionNo());
+            existing.setResumeVersionId(resume.versionId());
             existing.setUpdatedAt(LocalDateTime.now());
             jobApplicationMapper.updateById(existing);
             return buildApplicationViews(List.of(existing)).get(0);
@@ -321,7 +325,7 @@ public class JobServiceImpl implements JobService {
         application.setJobId(id);
         application.setStudentId(principal.userId());
         application.setResumeId(resume.resumeId());
-        application.setResumeVersionNo(resume.versionNo());
+        application.setResumeVersionId(resume.versionId());
         application.setStatus(ApplicationStatus.PENDING);
         application.setAppliedAt(LocalDateTime.now());
         jobApplicationMapper.insert(application);
@@ -717,7 +721,7 @@ public class JobServiceImpl implements JobService {
                     student == null ? null : student.getRealName(),
                     studentNo,
                     application.getResumeId(),
-                    application.getResumeVersionNo(),
+                    application.getResumeVersionId(),
                     application.getStatus() == null ? null : application.getStatus().name(),
                     application.getAppliedAt(),
                     application.getUpdatedAt()));

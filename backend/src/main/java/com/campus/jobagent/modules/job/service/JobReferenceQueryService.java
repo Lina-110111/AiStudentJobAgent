@@ -129,7 +129,7 @@ public class JobReferenceQueryService {
                 application.getJobId(),
                 application.getStudentId(),
                 application.getResumeId(),
-                application.getResumeVersionNo(),
+                application.getResumeVersionId(),
                 application.getStatus() == null ? null : application.getStatus().name(),
                 application.getAppliedAt()));
     }

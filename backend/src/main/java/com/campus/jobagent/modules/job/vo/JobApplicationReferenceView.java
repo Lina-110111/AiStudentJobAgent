@@ -13,7 +13,7 @@ public record JobApplicationReferenceView(
         Long jobId,
         Long studentId,
         Long resumeId,
-        Integer resumeVersionNo,
+        Long resumeVersionId,
         String status,
         LocalDateTime appliedAt
 ) {
