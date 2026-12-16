@@ -70,7 +70,11 @@ export async function openResumeFile(id: number) {
   if (!response.ok) {
     throw new Error('简历原文件获取失败，请稍后重试')
   }
-  const blob = await response.blob()
+  const contentType = response.headers.get('content-type') || ''
+  // 文本类文件必须显式声明 UTF-8，否则浏览器（中文 Windows）会用本地 GBK 解码，预览出现乱码
+  const blob = contentType.startsWith('text/plain')
+    ? new Blob([await response.text()], { type: 'text/plain;charset=utf-8' })
+    : await response.blob()
   const url = URL.createObjectURL(blob)
   window.open(url, '_blank')
   setTimeout(() => URL.revokeObjectURL(url), 60_000)

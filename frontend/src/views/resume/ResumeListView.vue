@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
+  ElAlert,
   ElForm,
   ElFormItem,
   ElInput,
@@ -30,6 +31,7 @@ import {
   type ResumeListItem
 } from '@/types/resume'
 
+const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 
@@ -37,6 +39,13 @@ const canUpload = computed(() => authStore.hasPermission('button.resume.upload')
 const canParse = computed(() => authStore.hasPermission('button.resume.parse'))
 const canDelete = computed(() => authStore.hasPermission('button.resume.delete'))
 const isStudent = computed(() => authStore.hasRole('STUDENT'))
+
+/** 辅导员 / 院系管理员进入时通过 ?studentId= 指定学生，后端按数据范围校验 */
+const studentId = computed(() => {
+  const parsed = Number(route.query.studentId)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined
+})
+const needStudent = computed(() => !isStudent.value && !studentId.value)
 
 const vLoading = ElLoading.directive
 
@@ -63,10 +72,17 @@ function formatTime(value: string | null) {
 }
 
 async function loadResumes() {
+  // 辅导员 / 院系管理员必须指定学生，未指定时不做请求，直接提示选择学生
+  if (needStudent.value) {
+    resumes.value = []
+    total.value = 0
+    return
+  }
   loading.value = true
   try {
     const result = await resumeApi.pageResumes({
       keyword: keyword.value || undefined,
+      studentId: studentId.value,
       page: page.value,
       size: size.value
     })
@@ -192,8 +208,12 @@ onMounted(() => {
 <template>
   <div class="page-shell">
     <AppPageHeader
-      title="我的简历"
-      description="上传 PDF / Word 简历后自动完成结构化解析，可在线编辑模板并生成 AI 诊断报告。"
+      :title="isStudent ? '我的简历' : '学生简历'"
+      :description="
+        isStudent
+          ? '上传 PDF / Word 简历后自动完成结构化解析，可在线编辑模板并生成 AI 诊断报告。'
+          : '在数据范围内只读查看学生简历与诊断报告，不支持编辑和诊断。'
+      "
     >
       <template #actions>
         <AppButton v-if="canUpload && isStudent" type="primary" @click="openUpload">上传简历</AppButton>
@@ -206,6 +226,16 @@ onMounted(() => {
         <el-input v-model="keyword" placeholder="简历标题 / 原文件名" clearable style="width: 240px" />
       </el-form-item>
     </AppSearch>
+
+    <el-alert
+      v-if="needStudent"
+      type="info"
+      show-icon
+      :closable="false"
+      title="请先选择学生"
+      description="辅导员与院系管理员只能查看数据范围内学生的简历，请从学生列表点击「简历」进入。"
+      style="margin-bottom: 12px"
+    />
 
     <el-table v-loading="loading" :data="resumes" stripe border>
       <el-table-column prop="title" label="简历标题" min-width="180" />

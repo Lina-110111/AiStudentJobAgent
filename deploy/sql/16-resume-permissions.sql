@@ -143,6 +143,7 @@ JOIN sys_permission permission_row ON permission_row.permission_code IN (
     'page.resume.list',
     'page.resume.detail',
     'api.resume.page',
+    'api.resume.templates',
     'api.resume.detail',
     'api.resume.report',
     'api.resume.version.page',
