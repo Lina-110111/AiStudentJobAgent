@@ -8,6 +8,7 @@ import com.campus.jobagent.modules.resume.dto.ResumeQuery;
 import com.campus.jobagent.modules.resume.vo.ResumeDetailView;
 import com.campus.jobagent.modules.resume.vo.ResumeDiagnosisView;
 import com.campus.jobagent.modules.resume.vo.ResumeListItemView;
+import com.campus.jobagent.modules.resume.vo.ResumeReferenceView;
 import com.campus.jobagent.modules.resume.vo.ResumeTemplateView;
 import com.campus.jobagent.modules.resume.vo.ResumeVersionView;
 import com.campus.jobagent.security.JwtPrincipal;
@@ -43,4 +44,17 @@ public interface ResumeService {
     ResumeContent getVersionContent(Long id, Integer versionNo, JwtPrincipal principal);
 
     ResumeFile download(Long id, JwtPrincipal principal);
+
+    /**
+     * 跨模块契约：按当前学生校验简历归属与状态，并读取最新可用版本。
+     *
+     * <p>供岗位匹配、岗位投递等模块调用，调用方只保存 {@code resumeId + versionId} 引用。
+     * 校验顺序：简历存在且未逻辑删除 → {@code resume.user_id == currentUserId} →
+     * 状态为 {@code READY} → 存在最新 {@code resume_version}。</p>
+     *
+     * @param resumeId      简历 ID，为空时按参数错误拒绝
+     * @param currentUserId 当前登录学生 ID，只能由调用方从 JWT 取得，不接受前端传入
+     * @return 简历引用视图，含归属、状态、最新版本号/版本 ID 与内容 JSON
+     */
+    ResumeReferenceView resolveForCurrentStudent(Long resumeId, Long currentUserId);
 }

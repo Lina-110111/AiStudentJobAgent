@@ -1,0 +1,873 @@
+{
+  "info": {
+    "name": "AiStudentJobAgent-智能简历模块（成员2）",
+    "description": "覆盖智能简历模块的接口测试：认证与鉴权、上传与解析、AI 诊断、模板编辑与版本、权限与异常分支。\n\n使用前请先启动后端（默认 http://localhost:8080）与 MySQL，并选择 local 环境。\n运行命令（在 tests/resume/postman 目录下）：\n  npx newman run \"AiStudentJobAgent-简历模块.postman_collection.json\" -e local.postman_environment.json -r cli,json,htmlextra\n\n用例依赖顺序执行：验证码 → 登录 → 上传 → 解析 → 诊断 → 编辑 → 权限与异常。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 认证与鉴权",
+      "item": [
+        {
+          "name": "获取学生登录验证码",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('业务码 200', () => pm.expect(json.code).to.eql(200));",
+                  "pm.test('返回 challengeId', () => pm.expect(json.data.challengeId).to.be.a('string').and.not.empty);",
+                  "pm.collectionVariables.set('studentCaptchaId', json.data.challengeId);",
+                  "const prompt = json.data.prompt || '';",
+                  "const matched = prompt.match(/(\\d+)\\s*([+\\-])\\s*(\\d+)/);",
+                  "let answer = '';",
+                  "if (matched) { answer = matched[2] === '+' ? String(Number(matched[1]) + Number(matched[3])) : String(Number(matched[1]) - Number(matched[3])); }",
+                  "pm.collectionVariables.set('studentCaptchaAnswer', answer);",
+                  "pm.test('数学题面可解析出答案', () => pm.expect(matched).to.not.equal(null));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"type\":\"MATH\",\"scene\":\"LOGIN\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/captcha",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "captcha"]
+            }
+          }
+        },
+        {
+          "name": "学生登录（student_demo）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('业务码 200', () => pm.expect(json.code).to.eql(200));",
+                  "pm.test('返回 accessToken', () => pm.expect(json.data.accessToken).to.be.a('string').and.not.empty);",
+                  "pm.test('角色为 STUDENT', () => pm.expect(JSON.stringify(json.data.roles)).to.include('STUDENT'));",
+                  "pm.collectionVariables.set('studentToken', json.data.accessToken);",
+                  "pm.collectionVariables.set('studentUserId', json.data.user.userId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"account\":\"{{studentAccount}}\",\"password\":\"{{studentPassword}}\",\"captchaChallengeId\":\"{{studentCaptchaId}}\",\"captchaAnswer\":\"{{studentCaptchaAnswer}}\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "login"]
+            }
+          }
+        },
+        {
+          "name": "获取辅导员登录验证码",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('业务码 200', () => pm.expect(json.code).to.eql(200));",
+                  "pm.collectionVariables.set('counselorCaptchaId', json.data.challengeId);",
+                  "const prompt = json.data.prompt || '';",
+                  "const matched = prompt.match(/(\\d+)\\s*([+\\-])\\s*(\\d+)/);",
+                  "let answer = '';",
+                  "if (matched) { answer = matched[2] === '+' ? String(Number(matched[1]) + Number(matched[3])) : String(Number(matched[1]) - Number(matched[3])); }",
+                  "pm.collectionVariables.set('counselorCaptchaAnswer', answer);",
+                  "pm.test('数学题面可解析出答案', () => pm.expect(matched).to.not.equal(null));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"type\":\"MATH\",\"scene\":\"LOGIN\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/captcha",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "captcha"]
+            }
+          }
+        },
+        {
+          "name": "辅导员登录（counselor_demo）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('业务码 200', () => pm.expect(json.code).to.eql(200));",
+                  "pm.test('角色为 COUNSELOR', () => pm.expect(JSON.stringify(json.data.roles)).to.include('COUNSELOR'));",
+                  "pm.collectionVariables.set('counselorToken', json.data.accessToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"account\":\"{{counselorAccount}}\",\"password\":\"{{counselorPassword}}\",\"captchaChallengeId\":\"{{counselorCaptchaId}}\",\"captchaAnswer\":\"{{counselorCaptchaAnswer}}\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "login"]
+            }
+          }
+        },
+        {
+          "name": "未携带 Token 访问简历列表（预期 401）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "pm.test('业务码 401', () => pm.expect(pm.response.json().code).to.eql(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/resumes/page?page=1&size=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "resumes", "page"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "size", "value": "10" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 简历上传与解析",
+      "item": [
+        {
+          "name": "上传 TXT 简历",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('业务码 200', () => pm.expect(json.code).to.eql(200));",
+                  "pm.test('提示上传成功', () => pm.expect(json.message).to.include('上传成功'));",
+                  "pm.test('返回简历 ID', () => pm.expect(json.data.id).to.be.a('number'));",
+                  "pm.test('上传后自动解析为 READY', () => pm.expect(json.data.status).to.eql('READY'));",
+                  "pm.test('自动解析生成第 1 个版本', () => pm.expect(json.data.latestVersionNo).to.eql(1));",
+                  "pm.test('文件类型识别为 TXT', () => pm.expect(json.data.fileType).to.eql('TXT'));",
+                  "pm.collectionVariables.set('resumeId', json.data.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "fixtures/sample-resume.txt"
+                },
+                {
+                  "key": "title",
+                  "type": "text",
+                  "value": "接口自动化-黄艺艺-Java后端实习"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/resumes/upload",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "resumes", "upload"]
+            }
+          }
+        },
+        {
+          "name": "分页查询我的简历",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('业务码 200', () => pm.expect(json.code).to.eql(200));",
+                  "pm.test('返回分页结构', () => pm.expect(json.data.records).to.be.an('array'));",
+                  "const target = Number(pm.collectionVariables.get('resumeId'));",
+                  "pm.test('分页结果包含刚上传的简历', () => pm.expect(json.data.records.map(r => r.id)).to.include(target));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/resumes/page?page=1&size=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "resumes", "page"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "size", "value": "10" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "简历详情",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('业务码 200', () => pm.expect(json.code).to.eql(200));",
+                  "pm.test('返回的简历 ID 与上传一致', () => pm.expect(Number(json.data.id)).to.eql(Number(pm.collectionVariables.get('resumeId'))));",
+                  "pm.test('详情给出可编辑标记', () => pm.expect(json.data.canEdit).to.be.a('boolean'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/resumes/{{resumeId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "resumes", "{{resumeId}}"]
+            }
+          }
+        },
+        {
+          "name": "解析简历（DRAFT → READY）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('业务码 200', () => pm.expect(json.code).to.eql(200));",
+                  "pm.test('提示解析完成', () => pm.expect(json.message).to.include('解析'));",
+                  "pm.test('解析后状态为 READY', () => pm.expect(json.data.status).to.eql('READY'));",
+                  "pm.test('解析状态为 SUCCESS', () => pm.expect(json.data.parseStatus).to.eql('SUCCESS'));",
+                  "pm.test('解析出结构化内容', () => pm.expect(json.data.content).to.be.an('object'));",
+                  "pm.test('重新解析追加第 2 个版本', () => pm.expect(json.data.latestVersionNo).to.eql(2));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/resumes/{{resumeId}}/parse",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "resumes", "{{resumeId}}", "parse"]
+            }
+          }
+        },
+        {
+          "name": "版本列表",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('业务码 200', () => pm.expect(json.code).to.eql(200));",
+                  "pm.test('解析后共 2 个版本', () => pm.expect(json.data.length).to.eql(2));",
+                  "pm.test('最新版本号为 2', () => pm.expect(json.data[0].versionNo).to.eql(2));",
+                  "pm.test('历史版本号仍为 1', () => pm.expect(json.data[1].versionNo).to.eql(1));",
+                  "pm.collectionVariables.set('firstVersionNo', json.data[json.data.length - 1].versionNo);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/resumes/{{resumeId}}/versions",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "resumes", "{{resumeId}}", "versions"]
+            }
+          }
+        },
+        {
+          "name": "指定版本的内容",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('业务码 200', () => pm.expect(json.code).to.eql(200));",
+                  "pm.test('返回结构化简历内容', () => pm.expect(json.data).to.be.an('object'));",
+                  "pm.test('包含教育经历字段', () => pm.expect(json.data).to.have.property('education'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/resumes/{{resumeId}}/versions/{{firstVersionNo}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "resumes", "{{resumeId}}", "versions", "{{firstVersionNo}}"]
+            }
+          }
+        },
+        {
+          "name": "原文件预览",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('以 inline 方式返回', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('inline'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/resumes/{{resumeId}}/file",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "resumes", "{{resumeId}}", "file"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 AI 诊断",
+      "item": [
+        {
+          "name": "触发 AI 诊断",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('业务码 200', () => pm.expect(json.code).to.eql(200));",
+                  "pm.test('返回评分', () => pm.expect(Number(json.data.score)).to.be.within(0, 100));",
+                  "pm.test('返回优势与建议', () => {",
+                  "  pm.expect(json.data.advantages).to.be.an('array');",
+                  "  pm.expect(json.data.suggestions).to.be.an('array');",
+                  "});",
+                  "pm.test('给出来源标记', () => pm.expect(['AI', 'RULE']).to.include(json.data.sourceType));",
+                  "pm.test('返回免责声明', () => pm.expect(json.data.disclaimer).to.be.a('string'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"targetPosition\":\"Java 后端开发实习生\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/resumes/{{resumeId}}/diagnose",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "resumes", "{{resumeId}}", "diagnose"]
+            }
+          }
+        },
+        {
+          "name": "查看最新诊断报告",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('业务码 200', () => pm.expect(json.code).to.eql(200));",
+                  "pm.test('报告归属于当前简历', () => pm.expect(Number(json.data.resumeId)).to.eql(Number(pm.collectionVariables.get('resumeId'))));",
+                  "pm.test('包含维度评分', () => pm.expect(json.data.dimensions).to.be.an('array'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/resumes/{{resumeId}}/report",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "resumes", "{{resumeId}}", "report"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 模板与编辑",
+      "item": [
+        {
+          "name": "模板列表",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('业务码 200', () => pm.expect(json.code).to.eql(200));",
+                  "pm.test('至少一个模板', () => pm.expect(json.data.length).to.be.above(0));",
+                  "pm.test('模板含编码与名称', () => {",
+                  "  pm.expect(json.data[0].code).to.be.a('string');",
+                  "  pm.expect(json.data[0].name).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/resumes/templates",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "resumes", "templates"]
+            }
+          }
+        },
+        {
+          "name": "编辑后保存为新版本",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('业务码 200', () => pm.expect(json.code).to.eql(200));",
+                  "pm.test('提示保存为新版本', () => pm.expect(json.message).to.include('新版本'));",
+                  "pm.test('版本号递增到 3', () => pm.expect(json.data.latestVersionNo).to.eql(3));",
+                  "pm.test('标题已更新', () => pm.expect(json.data.title).to.include('（已编辑）'));",
+                  "pm.collectionVariables.set('editedVersionNo', json.data.latestVersionNo);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"title\":\"接口自动化-黄艺艺-Java后端实习（已编辑）\",\"templateCode\":\"CLASSIC\",\"basic\":{\"name\":\"黄艺艺\",\"phone\":\"13800001234\",\"email\":\"huangyiyi@example.com\",\"city\":\"成都\",\"jobIntention\":\"Java 后端开发实习生\"},\"education\":[{\"school\":\"四川师范大学\",\"major\":\"计算机科学与技术\",\"degree\":\"本科\",\"startDate\":\"2023-09\",\"endDate\":\"2027-06\",\"description\":\"GPA 3.6/4.0\"}],\"experience\":[{\"company\":\"某科技有限公司\",\"position\":\"后端开发实习生\",\"startDate\":\"2026-07\",\"endDate\":\"2026-08\",\"description\":\"负责工单系统接口开发与联调\"}],\"project\":[{\"projectName\":\"校园就业服务智能体\",\"role\":\"后端开发\",\"startDate\":\"2026-03\",\"endDate\":\"2026-06\",\"description\":\"负责简历模块接口与解析\"}],\"skills\":[\"Java\",\"Spring Boot\",\"MySQL\",\"Vue 3\"],\"selfEvaluation\":\"接口测试验证：编辑后保存为新版本。\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/resumes/{{resumeId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "resumes", "{{resumeId}}"]
+            }
+          }
+        },
+        {
+          "name": "保存后版本列表变为 2 个",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('业务码 200', () => pm.expect(json.code).to.eql(200));",
+                  "pm.test('版本数量为 3', () => pm.expect(json.data.length).to.eql(3));",
+                  "pm.test('最新版本为 3', () => pm.expect(json.data[0].versionNo).to.eql(3));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/resumes/{{resumeId}}/versions",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "resumes", "{{resumeId}}", "versions"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 权限与异常分支",
+      "item": [
+        {
+          "name": "辅导员上传简历（预期 403）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));",
+                  "pm.test('业务码 403', () => pm.expect(pm.response.json().code).to.eql(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{counselorToken}}" }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "fixtures/sample-resume.txt"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/resumes/upload",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "resumes", "upload"]
+            }
+          }
+        },
+        {
+          "name": "辅导员查询学生简历列表（带 studentId）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('业务码 200', () => pm.expect(json.code).to.eql(200));",
+                  "pm.test('只返回该学生的简历', () => {",
+                  "  const studentId = Number(pm.collectionVariables.get('studentUserId'));",
+                  "  json.data.records.forEach(r => pm.expect(Number(r.userId)).to.eql(studentId));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{counselorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/resumes/page?page=1&size=10&studentId={{studentUserId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "resumes", "page"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "size", "value": "10" },
+                { "key": "studentId", "value": "{{studentUserId}}" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "辅导员查看学生简历详情（只读）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('业务码 200', () => pm.expect(json.code).to.eql(200));",
+                  "pm.test('辅导员视角不可编辑', () => pm.expect(json.data.canEdit).to.eql(false));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{counselorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/resumes/{{resumeId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "resumes", "{{resumeId}}"]
+            }
+          }
+        },
+        {
+          "name": "查询不存在的简历（预期 404）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+                  "pm.test('业务码 404', () => pm.expect(pm.response.json().code).to.eql(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/resumes/999999",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "resumes", "999999"]
+            }
+          }
+        },
+        {
+          "name": "查询不存在的版本（预期 404）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+                  "pm.test('业务码 404', () => pm.expect(pm.response.json().code).to.eql(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/resumes/{{resumeId}}/versions/99",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "resumes", "{{resumeId}}", "versions", "99"]
+            }
+          }
+        },
+        {
+          "name": "保存简历时标题为空（预期 400）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "pm.test('业务码 400', () => pm.expect(pm.response.json().code).to.eql(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"title\":\"\",\"templateCode\":\"CLASSIC\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/resumes/{{resumeId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "resumes", "{{resumeId}}"]
+            }
+          }
+        },
+        {
+          "name": "上传不支持的文件类型（预期 400）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "pm.test('业务码 400', () => pm.expect(pm.response.json().code).to.eql(400));",
+                  "pm.test('提示仅支持 PDF/Word/TXT', () => pm.expect(pm.response.json().message).to.include('TXT'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "fixtures/not-a-resume.png"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/resumes/upload",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "resumes", "upload"]
+            }
+          }
+        },
+        {
+          "name": "学生删除自己的简历",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('业务码 200', () => pm.expect(json.code).to.eql(200));",
+                  "pm.test('提示已删除', () => pm.expect(json.message).to.include('删除'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/resumes/{{resumeId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "resumes", "{{resumeId}}"]
+            }
+          }
+        },
+        {
+          "name": "删除后再次查询（预期 404）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+                  "pm.test('业务码 404', () => pm.expect(pm.response.json().code).to.eql(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/resumes/{{resumeId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "resumes", "{{resumeId}}"]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    { "key": "studentCaptchaId", "value": "" },
+    { "key": "studentCaptchaAnswer", "value": "" },
+    { "key": "counselorCaptchaId", "value": "" },
+    { "key": "counselorCaptchaAnswer", "value": "" },
+    { "key": "studentToken", "value": "" },
+    { "key": "counselorToken", "value": "" },
+    { "key": "studentUserId", "value": "" },
+    { "key": "resumeId", "value": "" },
+    { "key": "firstVersionNo", "value": "" },
+    { "key": "editedVersionNo", "value": "" }
+  ]
+}
