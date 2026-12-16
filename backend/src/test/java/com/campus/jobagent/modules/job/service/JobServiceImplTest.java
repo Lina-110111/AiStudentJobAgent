@@ -168,7 +168,7 @@ class JobServiceImplTest {
 
     private ResumeReferenceProvider.ResumeSnapshot snapshot(Long resumeId, Long userId, Integer versionNo) {
         return new ResumeReferenceProvider.ResumeSnapshot(
-                resumeId, userId, "Java后端开发简历", "READY", versionNo,
+                resumeId, userId, "Java后端开发简历", "READY", 31L, versionNo,
                 new ResumeContent("CLASSIC", null, List.of(), List.of(), List.of(),
                         List.of("Java", "Spring Boot", "MySQL"), "熟悉后端开发"));
     }
