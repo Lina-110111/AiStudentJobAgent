@@ -9,6 +9,7 @@ import com.campus.jobagent.common.page.PageResult;
 import com.campus.jobagent.modules.job.dto.ApplicationQuery;
 import com.campus.jobagent.modules.job.dto.ApplicationStatusRequest;
 import com.campus.jobagent.modules.job.dto.JobApplyRequest;
+import com.campus.jobagent.modules.job.dto.JobMatchRequest;
 import com.campus.jobagent.modules.job.dto.JobPostRequest;
 import com.campus.jobagent.modules.job.dto.JobQuery;
 import com.campus.jobagent.modules.job.entity.CompanyRef;
@@ -81,6 +82,8 @@ public class JobServiceImpl implements JobService {
 
     private final JobMatchService jobMatchService;
 
+    private final ResumeReferenceProvider resumeReferenceProvider;
+
     public JobServiceImpl(
             JobPostMapper jobPostMapper,
             JobApplicationMapper jobApplicationMapper,
@@ -89,7 +92,8 @@ public class JobServiceImpl implements JobService {
             StudentProfileMapper studentProfileMapper,
             SysUserMapper sysUserMapper,
             DataScopeService dataScopeService,
-            JobMatchService jobMatchService) {
+            JobMatchService jobMatchService,
+            ResumeReferenceProvider resumeReferenceProvider) {
         this.jobPostMapper = jobPostMapper;
         this.jobApplicationMapper = jobApplicationMapper;
         this.jobMatchRecordMapper = jobMatchRecordMapper;
@@ -98,6 +102,7 @@ public class JobServiceImpl implements JobService {
         this.sysUserMapper = sysUserMapper;
         this.dataScopeService = dataScopeService;
         this.jobMatchService = jobMatchService;
+        this.resumeReferenceProvider = resumeReferenceProvider;
     }
 
     @Override
@@ -219,18 +224,45 @@ public class JobServiceImpl implements JobService {
 
     @Override
     @Transactional
-    public JobMatchView matchJob(Long id, JwtPrincipal principal) {
+    public JobMatchView matchJob(Long id, JobMatchRequest request, JwtPrincipal principal) {
         requireRole(principal, RoleCode.STUDENT);
         JobPost job = requireJob(id);
         if (job.getStatus() != JobStatus.PUBLISHED) {
             throw new BizException(ResultCode.PARAM_INVALID, "仅可对已发布岗位进行匹配");
         }
+
+        Long resumeId = request == null ? null : request.resumeId();
         StudentProfile profile = studentProfileMapper.selectByUserId(principal.userId());
-        JobMatchService.MatchOutcome outcome = jobMatchService.analyze(profile, job);
+        Long resumeVersionId = null;
+        Integer resumeVersionNo = null;
+        String resumeTitle = null;
+        JobMatchService.ProfileView view;
+        String dataSource;
+        if (resumeId != null) {
+            ResumeReferenceProvider.ResumeSnapshot resume =
+                    resumeReferenceProvider.resolve(resumeId, principal);
+            JobMatchService.ProfileView resumeView = JobMatchService.ProfileView.of(resume.content());
+            if (resumeView != null) {
+                view = resumeView;
+                dataSource = resume.describe();
+            } else {
+                view = JobMatchService.ProfileView.of(profile);
+                dataSource = "学生个人档案（简历内容为空，已回退）";
+            }
+            resumeTitle = resume.title();
+            resumeVersionId = resume.versionId();
+            resumeVersionNo = resume.versionNo();
+        } else {
+            view = JobMatchService.ProfileView.of(profile);
+            dataSource = "学生个人档案（未选择简历）";
+        }
+
+        JobMatchService.MatchOutcome outcome = jobMatchService.analyze(job, view, dataSource);
 
         JobMatchRecord record = new JobMatchRecord();
         record.setStudentId(principal.userId());
         record.setJobId(job.getId());
+        record.setResumeVersionId(resumeVersionId);
         record.setMatchScore(outcome.matchScore());
         record.setMatchReason(outcome.reasonText());
         record.setImprovementSuggestion(outcome.suggestionText());
@@ -243,6 +275,10 @@ public class JobServiceImpl implements JobService {
                 job.getId(),
                 job.getJobName(),
                 companyName,
+                resumeId,
+                resumeTitle,
+                resumeVersionId,
+                resumeVersionNo,
                 outcome.matchScore(),
                 outcome.skillMatch(),
                 outcome.educationMatch(),
@@ -267,6 +303,10 @@ public class JobServiceImpl implements JobService {
             throw new BizException(ResultCode.PARAM_INVALID, "该岗位已过申请截止时间");
         }
 
+        // 先校验简历（存在/归属/READY/版本），把投递版本在插入记录前固定下来。
+        ResumeReferenceProvider.ResumeSnapshot resume =
+                resumeReferenceProvider.resolve(request == null ? null : request.resumeId(), principal);
+
         JobApplication existing = findApplication(id, principal.userId());
         if (existing != null) {
             if (existing.getStatus() != ApplicationStatus.WITHDRAWN) {
@@ -274,7 +314,8 @@ public class JobServiceImpl implements JobService {
             }
             existing.setStatus(ApplicationStatus.PENDING);
             existing.setAppliedAt(LocalDateTime.now());
-            existing.setResumeId(request == null ? null : request.resumeId());
+            existing.setResumeId(resume.resumeId());
+            existing.setResumeVersionId(resume.versionId());
             existing.setUpdatedAt(LocalDateTime.now());
             jobApplicationMapper.updateById(existing);
             return buildApplicationViews(List.of(existing)).get(0);
@@ -283,7 +324,8 @@ public class JobServiceImpl implements JobService {
         JobApplication application = new JobApplication();
         application.setJobId(id);
         application.setStudentId(principal.userId());
-        application.setResumeId(request == null ? null : request.resumeId());
+        application.setResumeId(resume.resumeId());
+        application.setResumeVersionId(resume.versionId());
         application.setStatus(ApplicationStatus.PENDING);
         application.setAppliedAt(LocalDateTime.now());
         jobApplicationMapper.insert(application);
@@ -679,6 +721,7 @@ public class JobServiceImpl implements JobService {
                     student == null ? null : student.getRealName(),
                     studentNo,
                     application.getResumeId(),
+                    application.getResumeVersionId(),
                     application.getStatus() == null ? null : application.getStatus().name(),
                     application.getAppliedAt(),
                     application.getUpdatedAt()));

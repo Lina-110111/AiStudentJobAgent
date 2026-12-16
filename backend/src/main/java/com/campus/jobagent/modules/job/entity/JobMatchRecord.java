@@ -20,6 +20,8 @@ public class JobMatchRecord {
 
     private Long jobId;
 
+    private Long resumeVersionId;
+
     private BigDecimal matchScore;
 
     private String matchReason;
@@ -55,6 +57,14 @@ public class JobMatchRecord {
 
     public void setJobId(Long jobId) {
         this.jobId = jobId;
+    }
+
+    public Long getResumeVersionId() {
+        return resumeVersionId;
+    }
+
+    public void setResumeVersionId(Long resumeVersionId) {
+        this.resumeVersionId = resumeVersionId;
     }
 
     public BigDecimal getMatchScore() {

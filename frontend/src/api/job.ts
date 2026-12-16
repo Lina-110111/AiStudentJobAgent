@@ -31,8 +31,8 @@ export const jobApi = {
   deleteJob(id: number) {
     return http.delete<void>(`/jobs/${id}`)
   },
-  matchJob(id: number) {
-    return http.post<JobMatchResult>(`/jobs/${id}/match`)
+  matchJob(id: number, resumeId?: number | null) {
+    return http.post<JobMatchResult>(`/jobs/${id}/match`, { resumeId: resumeId ?? null })
   },
   applyJob(id: number, resumeId?: number | null) {
     return http.post<JobApplicationItem>(`/jobs/${id}/apply`, { resumeId: resumeId ?? null })

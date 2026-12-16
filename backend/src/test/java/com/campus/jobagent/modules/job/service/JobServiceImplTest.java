@@ -2,11 +2,23 @@ package com.campus.jobagent.modules.job.service;
 
 import com.campus.jobagent.common.api.ResultCode;
 import com.campus.jobagent.common.exception.BizException;
+import com.campus.jobagent.modules.job.dto.JobApplyRequest;
+import com.campus.jobagent.modules.job.dto.JobMatchRequest;
 import com.campus.jobagent.modules.job.dto.JobPostRequest;
+import com.campus.jobagent.modules.job.entity.CompanyRef;
+import com.campus.jobagent.modules.job.entity.JobApplication;
+import com.campus.jobagent.modules.job.entity.JobMatchRecord;
+import com.campus.jobagent.modules.job.entity.JobPost;
+import com.campus.jobagent.modules.job.enums.ApplicationStatus;
+import com.campus.jobagent.modules.job.enums.JobStatus;
 import com.campus.jobagent.modules.job.mapper.CompanyRefMapper;
 import com.campus.jobagent.modules.job.mapper.JobApplicationMapper;
 import com.campus.jobagent.modules.job.mapper.JobMatchRecordMapper;
 import com.campus.jobagent.modules.job.mapper.JobPostMapper;
+import com.campus.jobagent.modules.job.vo.JobApplicationView;
+import com.campus.jobagent.modules.resume.dto.ResumeContent;
+import com.campus.jobagent.modules.user.entity.StudentProfile;
+import com.campus.jobagent.modules.user.entity.SysUser;
 import com.campus.jobagent.modules.user.mapper.StudentProfileMapper;
 import com.campus.jobagent.modules.user.mapper.SysUserMapper;
 import com.campus.jobagent.modules.user.service.DataScopeService;
@@ -14,16 +26,23 @@ import com.campus.jobagent.modules.user.vo.DataScopeSnapshot;
 import com.campus.jobagent.security.JwtPrincipal;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -54,6 +73,9 @@ class JobServiceImplTest {
     @Mock
     private JobMatchService jobMatchService;
 
+    @Mock
+    private ResumeReferenceProvider resumeReferenceProvider;
+
     @InjectMocks
     private JobServiceImpl jobService;
 
@@ -73,5 +95,102 @@ class JobServiceImplTest {
         assertEquals(ResultCode.FORBIDDEN, exception.getResultCode());
         assertTrue(exception.getMessage().contains("尚未绑定企业"));
         verifyNoInteractions(companyRefMapper, jobPostMapper);
+    }
+
+    @Test
+    void shouldBindResumeVersionWhenApplying() {
+        JwtPrincipal student = new JwtPrincipal(9L, "student_demo", "STUDENT", List.of("STUDENT"), "test-jti");
+        JobPost job = publishedJob();
+        when(jobPostMapper.selectById(5L)).thenReturn(job);
+        when(resumeReferenceProvider.resolve(eq(2L), any())).thenReturn(snapshot(2L, 9L, 3));
+        when(jobApplicationMapper.selectList(any())).thenReturn(List.of());
+        when(jobApplicationMapper.insert(any(JobApplication.class))).thenReturn(1);
+        stubApplicationViewDependencies(job);
+
+        JobApplicationView view = jobService.applyJob(5L, new JobApplyRequest(2L), student);
+
+        ArgumentCaptor<JobApplication> captor = ArgumentCaptor.forClass(JobApplication.class);
+        verify(jobApplicationMapper).insert(captor.capture());
+        assertEquals(2L, captor.getValue().getResumeId());
+        assertEquals(31L, captor.getValue().getResumeVersionId());
+        assertEquals(ApplicationStatus.PENDING, captor.getValue().getStatus());
+        assertEquals("PENDING", view.status());
+        assertEquals(31L, view.resumeVersionId());
+    }
+
+    @Test
+    void shouldRejectDuplicateApplication() {
+        JwtPrincipal student = new JwtPrincipal(9L, "student_demo", "STUDENT", List.of("STUDENT"), "test-jti");
+        JobApplication existing = new JobApplication();
+        existing.setId(88L);
+        existing.setJobId(5L);
+        existing.setStudentId(9L);
+        existing.setStatus(ApplicationStatus.PENDING);
+        when(jobPostMapper.selectById(5L)).thenReturn(publishedJob());
+        when(resumeReferenceProvider.resolve(eq(2L), any())).thenReturn(snapshot(2L, 9L, 3));
+        when(jobApplicationMapper.selectList(any())).thenReturn(List.of(existing));
+
+        BizException exception = assertThrows(
+                BizException.class, () -> jobService.applyJob(5L, new JobApplyRequest(2L), student));
+
+        assertEquals(ResultCode.CONFLICT, exception.getResultCode());
+        verify(jobApplicationMapper, never()).insert(any(JobApplication.class));
+    }
+
+    @Test
+    void shouldUseResumeContentWhenMatching() {
+        JwtPrincipal student = new JwtPrincipal(9L, "student_demo", "STUDENT", List.of("STUDENT"), "test-jti");
+        JobPost job = publishedJob();
+        when(jobPostMapper.selectById(5L)).thenReturn(job);
+        when(resumeReferenceProvider.resolve(eq(2L), any())).thenReturn(snapshot(2L, 9L, 3));
+        when(jobMatchService.analyze(any(JobPost.class), any(), any())).thenReturn(new JobMatchService.MatchOutcome(
+                new BigDecimal("80.00"), "技能命中 3 项", "学历满足", "意向匹配",
+                List.of("综合匹配度 80.00 分"), List.of()));
+        when(jobMatchRecordMapper.insert(any(JobMatchRecord.class))).thenReturn(1);
+        when(companyRefMapper.selectBatchIds(any())).thenReturn(List.of(company(1L, "演示科技")));
+
+        jobService.matchJob(5L, new JobMatchRequest(2L), student);
+
+        ArgumentCaptor<String> dataSource = ArgumentCaptor.forClass(String.class);
+        verify(jobMatchService).analyze(any(JobPost.class), any(), dataSource.capture());
+        assertTrue(dataSource.getValue().contains("第 3 版"));
+    }
+
+    private JobPost publishedJob() {
+        JobPost job = new JobPost();
+        job.setId(5L);
+        job.setCompanyId(1L);
+        job.setJobName("Java 后端开发实习生");
+        job.setStatus(JobStatus.PUBLISHED);
+        job.setDeadline(LocalDateTime.now().plusDays(10));
+        return job;
+    }
+
+    private ResumeReferenceProvider.ResumeSnapshot snapshot(Long resumeId, Long userId, Integer versionNo) {
+        return new ResumeReferenceProvider.ResumeSnapshot(
+                resumeId, userId, "Java后端开发简历", "READY", 31L, versionNo,
+                new ResumeContent("CLASSIC", null, List.of(), List.of(), List.of(),
+                        List.of("Java", "Spring Boot", "MySQL"), "熟悉后端开发"));
+    }
+
+    private CompanyRef company(Long id, String name) {
+        CompanyRef company = new CompanyRef();
+        company.setId(id);
+        company.setCompanyName(name);
+        return company;
+    }
+
+    private void stubApplicationViewDependencies(JobPost job) {
+        when(jobPostMapper.selectBatchIds(any())).thenReturn(List.of(job));
+        when(companyRefMapper.selectBatchIds(any())).thenReturn(List.of(company(1L, "演示科技")));
+        SysUser student = new SysUser();
+        student.setId(9L);
+        student.setUsername("student_demo");
+        student.setRealName("演示学生");
+        when(sysUserMapper.selectBatchIds(any())).thenReturn(List.of(student));
+        StudentProfile profile = new StudentProfile();
+        profile.setUserId(9L);
+        profile.setStudentNo("20220001");
+        when(studentProfileMapper.selectByUserId(9L)).thenReturn(profile);
     }
 }
