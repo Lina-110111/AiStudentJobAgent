@@ -1,0 +1,6 @@
+# 测试工程运行期产物，只保留源码与用例
+node_modules/
+results/
+test-results/
+playwright-report/
+blob-report/

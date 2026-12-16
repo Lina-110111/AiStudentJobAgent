@@ -88,13 +88,23 @@ async function loadAll() {
   try {
     detail.value = await resumeApi.getResume(resumeId.value)
     targetPosition.value = detail.value.content?.basic?.jobIntention ?? ''
-    templates.value = await resumeApi.listTemplates()
-    versions.value = await resumeApi.listVersions(resumeId.value)
   } catch {
     detail.value = null
-  } finally {
     loading.value = false
+    return
   }
+  // 模板与版本属于辅助信息：辅导员等只读角色可能没有模板权限，失败时降级展示，不影响主内容
+  try {
+    templates.value = await resumeApi.listTemplates()
+  } catch {
+    templates.value = []
+  }
+  try {
+    versions.value = await resumeApi.listVersions(resumeId.value)
+  } catch {
+    versions.value = []
+  }
+  loading.value = false
 }
 
 async function handleDiagnose() {

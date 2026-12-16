@@ -1,0 +1,16 @@
+{
+  "name": "ai-student-job-agent-resume-e2e",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "智能简历模块（成员2）Playwright 端到端测试，独立工程，不影响 frontend 依赖",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "test:ui": "playwright test --ui",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0"
+  }
+}
