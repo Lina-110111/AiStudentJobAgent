@@ -30,7 +30,7 @@
 
 `04-auth-rbac.sql` 通过元数据检查避免重复新增 `sys_user` 字段和邮箱唯一索引；权限与角色权限初始化使用唯一键和 `ON DUPLICATE KEY UPDATE`，可以重复执行。
 
-`08-job-matching.sql` 只新增岗位业务表，`job_application` 记录投递时使用的简历 `resume_id` 与版本号 `resume_version_no`（老库用 `21-job-application-resume-version.sql` 增量补齐）；`09-job-matching-permissions.sql` 只维护岗位模块权限及其角色关系，不修改已有模块权限编码。执行权限脚本后，用户应重新登录或刷新权限缓存。
+`08-job-matching.sql` 只新增岗位业务表，`job_application` 记录投递时使用的简历 `resume_id` 与版本 `resume_version_id`，`job_match_record` 记录匹配使用的 `resume_version_id`（老库用 `21-cross-module-relations.sql` 增量补齐）；`09-job-matching-permissions.sql` 只维护岗位模块权限及其角色关系，不修改已有模块权限编码。执行权限脚本后，用户应重新登录或刷新权限缓存。
 
 ## 智能简历模块脚本（成员2）
 
@@ -54,6 +54,6 @@
 
 ## 岗位申请关联简历版本脚本（成员3，简历模块联调）
 
-1. `21-job-application-resume-version.sql`：为岗位模块自己的 `job_application` 增加可空 `resume_version_no`，记录投递时固定的简历版本号；不修改 `resume`、`resume_version` 等他人模块的表，脚本可重复执行（列已存在时跳过）。
-2. 同步更新 `08-job-matching.sql` 的建表语句，全新环境直接包含该字段。
-3. 简历模块只对外返回版本号（`ResumeVersionView` 不含 `resume_version.id`），因此版本固定采用“简历ID + 版本号”；待组长统一迁移 `resume_version_id` 后可等值切换，Service 只需替换 `ResumeReferenceProvider` 内部实现。
+1. `21-cross-module-relations.sql`：为岗位模块自己的 `job_application` 增加投递版本 `resume_version_id`，为 `job_match_record` 增加匹配版本 `resume_version_id`，两列均可空、脚本可重复执行（列已存在时跳过）；不修改 `resume`、`resume_version` 等他人模块的表。
+2. 同步更新 `08-job-matching.sql` 的建表语句，全新环境直接包含两个版本字段。
+3. 版本 ID 来自简历契约 `resolveForCurrentStudent` 返回的 `versionId`，岗位模块只调用该契约，不直接查简历表；历史数据两列保持 NULL，不做回填。

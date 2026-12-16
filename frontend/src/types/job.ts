@@ -35,6 +35,7 @@ export interface JobMatchResult {
   companyName: string | null
   resumeId: number | null
   resumeTitle: string | null
+  resumeVersionId: number | null
   resumeVersionNo: number | null
   matchScore: number
   skillMatch: string
@@ -57,7 +58,7 @@ export interface JobApplicationItem {
   studentName: string | null
   studentNo: string | null
   resumeId: number | null
-  resumeVersionNo: number | null
+  resumeVersionId: number | null
   status: ApplicationStatus
   appliedAt: string
   updatedAt: string | null

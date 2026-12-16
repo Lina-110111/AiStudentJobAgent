@@ -4,7 +4,7 @@ import java.time.LocalDateTime;
 
 /**
  * 岗位申请记录返回结构。
- * resumeVersionNo 为投递时固定的简历版本号，便于企业按当时的简历内容筛选。
+ * resumeVersionId 为投递时固定的简历版本ID，便于企业按当时的简历内容筛选。
  */
 public record JobApplicationView(
         Long id,
@@ -15,7 +15,7 @@ public record JobApplicationView(
         String studentName,
         String studentNo,
         Long resumeId,
-        Integer resumeVersionNo,
+        Long resumeVersionId,
         String status,
         LocalDateTime appliedAt,
         LocalDateTime updatedAt
