@@ -2,6 +2,7 @@ package com.campus.jobagent.modules.job.service;
 
 import com.campus.jobagent.modules.job.entity.JobPost;
 import com.campus.jobagent.modules.job.enums.MatchSourceType;
+import com.campus.jobagent.modules.resume.dto.ResumeContent;
 import com.campus.jobagent.modules.user.entity.StudentProfile;
 import org.springframework.stereotype.Service;
 
@@ -12,6 +13,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 岗位匹配规则引擎。
@@ -40,13 +42,27 @@ public class JobMatchService {
 
     private static final String DISCLAIMER = "匹配结果由本地规则计算，仅作为求职辅助参考，不代表企业最终录用决定。";
 
+    /**
+     * 基于学生档案进行匹配（简历未提供时的兜底口径）。
+     */
     public MatchOutcome analyze(StudentProfile profile, JobPost job) {
+        return analyze(job, ProfileView.of(profile), "学生个人档案");
+    }
+
+    /**
+     * 按“简历优先、档案兜底”的匹配口径计算。
+     *
+     * @param job        岗位
+     * @param view       匹配输入，为空表示既没有可用简历也没有学生档案
+     * @param dataSource 本次匹配使用的数据来源说明，便于在匹配理由中标注
+     */
+    public MatchOutcome analyze(JobPost job, ProfileView view, String dataSource) {
         List<String> reasons = new ArrayList<>();
         List<String> suggestions = new ArrayList<>();
 
-        if (profile == null) {
-            reasons.add("未找到学生档案，暂时无法进行岗位匹配。");
-            suggestions.add("请先在个人档案中补充学历、技能和求职意向，再发起匹配。");
+        if (view == null) {
+            reasons.add("未找到学生档案或简历内容，暂时无法进行岗位匹配。");
+            suggestions.add("请先在个人档案中补充学历、技能和求职意向，或上传简历并完成解析，再发起匹配。");
             return new MatchOutcome(
                     BigDecimal.ZERO,
                     "未获取到技能信息",
@@ -58,10 +74,10 @@ public class JobMatchService {
 
         String jobText = joinText(job.getJobName(), job.getJobType(), job.getJobDescription(), job.getRequirements());
 
-        double skillScore = scoreSkills(profile.getSkills(), jobText, reasons, suggestions);
-        double educationScore = scoreEducation(profile.getEducation(), job.getEducationRequirement(),
+        double skillScore = scoreSkills(view.skills(), jobText, reasons, suggestions);
+        double educationScore = scoreEducation(view.education(), job.getEducationRequirement(),
                 reasons, suggestions);
-        double intentionScore = scoreIntention(profile.getJobIntention(), jobText, reasons, suggestions);
+        double intentionScore = scoreIntention(view.jobIntention(), jobText, reasons, suggestions);
 
         double total = skillScore * SKILL_WEIGHT
                 + educationScore * EDUCATION_WEIGHT
@@ -72,14 +88,71 @@ public class JobMatchService {
 
         reasons.add(0, "综合匹配度 " + matchScore.toPlainString()
                 + " 分（技能 50%、学历 25%、求职意向 25%）。");
+        reasons.add(1, "匹配数据来源：" + (isBlank(dataSource) ? "学生个人档案" : dataSource) + "。");
 
         return new MatchOutcome(
                 matchScore,
-                describeSkill(profile.getSkills(), jobText),
-                describeEducation(profile.getEducation(), job.getEducationRequirement()),
-                describeIntention(profile.getJobIntention(), jobText),
+                describeSkill(view.skills(), jobText),
+                describeEducation(view.education(), job.getEducationRequirement()),
+                describeIntention(view.jobIntention(), jobText),
                 reasons,
                 suggestions);
+    }
+
+    /**
+     * 匹配输入：技能、学历、求职意向。简历与学生档案统一转换为本结构后再评分。
+     */
+    public record ProfileView(String skills, String education, String jobIntention) {
+
+        public static ProfileView of(StudentProfile profile) {
+            if (profile == null) {
+                return null;
+            }
+            return new ProfileView(profile.getSkills(), profile.getEducation(), profile.getJobIntention());
+        }
+
+        /**
+         * 从简历结构化内容提取匹配要素：技能列表、最高学历、求职意向（缺失时回退到最近一段经历的岗位）。
+         */
+        public static ProfileView of(ResumeContent content) {
+            if (content == null) {
+                return null;
+            }
+            String skills = content.skills().stream()
+                    .filter(item -> item != null && !item.isBlank())
+                    .map(String::trim)
+                    .collect(Collectors.joining("、"));
+            String education = highestDegree(content.education());
+            String intention = content.basic() == null ? null : content.basic().jobIntention();
+            if (intention == null || intention.isBlank()) {
+                intention = content.experience().stream()
+                        .map(ResumeContent.Experience::position)
+                        .filter(item -> item != null && !item.isBlank())
+                        .reduce((first, second) -> second)
+                        .orElse(null);
+            }
+            if (skills.isBlank() && (education == null || education.isBlank())
+                    && (intention == null || intention.isBlank())) {
+                return null;
+            }
+            return new ProfileView(skills, education, intention);
+        }
+
+        private static String highestDegree(List<ResumeContent.Education> educationList) {
+            String highest = null;
+            int highestLevel = 0;
+            for (ResumeContent.Education education : educationList) {
+                if (education == null || education.degree() == null || education.degree().isBlank()) {
+                    continue;
+                }
+                int level = degreeLevel(education.degree());
+                if (level >= highestLevel) {
+                    highestLevel = level;
+                    highest = education.degree().trim();
+                }
+            }
+            return highest;
+        }
     }
 
     private double scoreSkills(String skills, String jobText, List<String> reasons, List<String> suggestions) {
@@ -178,7 +251,7 @@ public class JobMatchService {
         return "求职意向：" + intention + "；与岗位描述重合关键词 " + matched + " 个";
     }
 
-    private int degreeLevel(String text) {
+    private static int degreeLevel(String text) {
         if (isBlank(text)) {
             return 0;
         }
@@ -218,7 +291,7 @@ public class JobMatchService {
         return value == null ? "" : value.replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
     }
 
-    private boolean isBlank(String value) {
+    private static boolean isBlank(String value) {
         return value == null || value.isBlank();
     }
 

@@ -5,6 +5,7 @@ import com.campus.jobagent.common.page.PageResult;
 import com.campus.jobagent.modules.job.dto.ApplicationQuery;
 import com.campus.jobagent.modules.job.dto.ApplicationStatusRequest;
 import com.campus.jobagent.modules.job.dto.JobApplyRequest;
+import com.campus.jobagent.modules.job.dto.JobMatchRequest;
 import com.campus.jobagent.modules.job.dto.JobPostRequest;
 import com.campus.jobagent.modules.job.dto.JobQuery;
 import com.campus.jobagent.modules.job.service.JobService;
@@ -87,8 +88,9 @@ public class JobController {
     @PostMapping("/{id}/match")
     @PreAuthorize("hasAuthority('api.job.match')")
     public Result<JobMatchView> matchJob(@PathVariable Long id,
+                                         @RequestBody(required = false) JobMatchRequest request,
                                          @AuthenticationPrincipal JwtPrincipal principal) {
-        return Result.ok(jobService.matchJob(id, principal));
+        return Result.ok(jobService.matchJob(id, request, principal));
     }
 
     @PostMapping("/{id}/apply")

@@ -15,6 +15,8 @@ public class JobApplication extends BaseEntity {
 
     private Long resumeId;
 
+    private Integer resumeVersionNo;
+
     private ApplicationStatus status;
 
     private LocalDateTime appliedAt;
@@ -41,6 +43,14 @@ public class JobApplication extends BaseEntity {
 
     public void setResumeId(Long resumeId) {
         this.resumeId = resumeId;
+    }
+
+    public Integer getResumeVersionNo() {
+        return resumeVersionNo;
+    }
+
+    public void setResumeVersionNo(Integer resumeVersionNo) {
+        this.resumeVersionNo = resumeVersionNo;
     }
 
     public ApplicationStatus getStatus() {
