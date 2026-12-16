@@ -4,8 +4,8 @@ USE ai_student_job_agent;
 -- 执行前提：已按顺序执行 01 至 07 号脚本。
 -- 说明：
 -- 1. 本脚本只新增岗位模块自己的业务表，不修改任何公共表结构。
--- 2. job_application.resume_id 允许为空：简历模块尚未合并到 main 时，
---    学生仍可完成岗位申请；简历模块落地后由前端传入 resumeId 即可。
+-- 2. job_application 记录投递时使用的简历 resume_id 与其版本号 resume_version_no，
+--    学生后续编辑简历只新增版本，不影响已投递记录；两者由接口层按简历契约校验后写入。
 -- 3. 关联关系采用逻辑外键，与项目现有约定保持一致。
 
 CREATE TABLE IF NOT EXISTS job_post (
@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS job_application (
     id BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键',
     job_id BIGINT NOT NULL COMMENT '岗位ID，逻辑关联 job_post.id',
     student_id BIGINT NOT NULL COMMENT '学生用户ID，逻辑关联 sys_user.id',
-    resume_id BIGINT NULL COMMENT '投递简历ID，逻辑关联 resume.id，可为空',
+    resume_id BIGINT NULL COMMENT '投递简历ID，逻辑关联 resume.id',
+    resume_version_no INT NULL COMMENT '投递时固定的简历版本号，逻辑关联 resume_version.version_no',
     status VARCHAR(30) NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/REVIEWING/INTERVIEW/OFFERED/REJECTED/WITHDRAWN',
     applied_at DATETIME NOT NULL COMMENT '申请时间',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',

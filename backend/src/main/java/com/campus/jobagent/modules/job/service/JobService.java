@@ -4,6 +4,7 @@ import com.campus.jobagent.common.page.PageResult;
 import com.campus.jobagent.modules.job.dto.ApplicationQuery;
 import com.campus.jobagent.modules.job.dto.ApplicationStatusRequest;
 import com.campus.jobagent.modules.job.dto.JobApplyRequest;
+import com.campus.jobagent.modules.job.dto.JobMatchRequest;
 import com.campus.jobagent.modules.job.dto.JobPostRequest;
 import com.campus.jobagent.modules.job.dto.JobQuery;
 import com.campus.jobagent.modules.job.vo.CompanyOption;
@@ -28,7 +29,7 @@ public interface JobService {
 
     void deleteJob(Long id, JwtPrincipal principal);
 
-    JobMatchView matchJob(Long id, JwtPrincipal principal);
+    JobMatchView matchJob(Long id, JobMatchRequest request, JwtPrincipal principal);
 
     JobApplicationView applyJob(Long id, JobApplyRequest request, JwtPrincipal principal);
 

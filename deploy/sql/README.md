@@ -30,7 +30,7 @@
 
 `04-auth-rbac.sql` 通过元数据检查避免重复新增 `sys_user` 字段和邮箱唯一索引；权限与角色权限初始化使用唯一键和 `ON DUPLICATE KEY UPDATE`，可以重复执行。
 
-`08-job-matching.sql` 只新增岗位业务表，`job_application.resume_id` 当前允许为空；`09-job-matching-permissions.sql` 只维护岗位模块权限及其角色关系，不修改已有模块权限编码。执行权限脚本后，用户应重新登录或刷新权限缓存。
+`08-job-matching.sql` 只新增岗位业务表，`job_application` 记录投递时使用的简历 `resume_id` 与版本号 `resume_version_no`（老库用 `21-job-application-resume-version.sql` 增量补齐）；`09-job-matching-permissions.sql` 只维护岗位模块权限及其角色关系，不修改已有模块权限编码。执行权限脚本后，用户应重新登录或刷新权限缓存。
 
 ## 智能简历模块脚本（成员2）
 
@@ -51,3 +51,9 @@
 1. `20-internship-company-job.sql`：为 `internship_application` 增加可空的 `company_id`、`job_id` 逻辑关联字段，以及 `(company_id, status)`、`job_id` 两个索引；历史数据通过 `company_name`、`position_name` 快照保留，脚本可重复执行。字段与索引变更待组长确认后，再在共享库统一执行。
 2. 演示账号与数据范围沿用 `17-demo-accounts.sql`、`19-demo-scope-data.sql`。本地演示用的企业扩充、旧账号到 demo 账号的一次性数据映射、辅导员带班去重等整理脚本不纳入正式迁移，由组长统一评估。
 3. 实习申请的企业、岗位由服务端校验并生成名称快照；导师、辅导员由服务端推导，不再接受学生传入的 `mentorId`、`counselorId`。
+
+## 岗位申请关联简历版本脚本（成员3，简历模块联调）
+
+1. `21-job-application-resume-version.sql`：为岗位模块自己的 `job_application` 增加可空 `resume_version_no`，记录投递时固定的简历版本号；不修改 `resume`、`resume_version` 等他人模块的表，脚本可重复执行（列已存在时跳过）。
+2. 同步更新 `08-job-matching.sql` 的建表语句，全新环境直接包含该字段。
+3. 简历模块只对外返回版本号（`ResumeVersionView` 不含 `resume_version.id`），因此版本固定采用“简历ID + 版本号”；待组长统一迁移 `resume_version_id` 后可等值切换，Service 只需替换 `ResumeReferenceProvider` 内部实现。

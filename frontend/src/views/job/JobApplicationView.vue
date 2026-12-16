@@ -173,6 +173,12 @@ onMounted(() => {
         <el-table-column prop="companyName" label="企业" min-width="130" />
         <el-table-column v-if="!isStudent" prop="studentName" label="学生" width="110" />
         <el-table-column v-if="!isStudent" prop="studentNo" label="学号" width="120" />
+        <el-table-column label="投递简历" min-width="150">
+          <template #default="{ row }">
+            <span v-if="row.resumeId">简历 #{{ row.resumeId }} · 第 {{ row.resumeVersionNo ?? 1 }} 版</span>
+            <span v-else class="muted">未关联</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="appliedAt" label="申请时间" width="170" />
         <el-table-column label="申请状态" width="110">
           <template #default="{ row }">

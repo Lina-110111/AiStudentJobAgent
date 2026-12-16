@@ -18,6 +18,7 @@ import {
 } from 'element-plus'
 
 import { jobApi } from '@/api/job'
+import { resumeApi } from '@/api/resume'
 import AppButton from '@/components/common/AppButton.vue'
 import AppDialog from '@/components/common/AppDialog.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
@@ -29,6 +30,7 @@ import {
   type JobMatchResult,
   type JobPostItem
 } from '@/types/job'
+import type { ResumeListItem } from '@/types/resume'
 
 const authStore = useAuthStore()
 const canMatch = computed(() => authStore.hasPermission('api.job.match'))
@@ -54,6 +56,30 @@ const detail = ref<JobPostItem | null>(null)
 const matchLoading = ref(false)
 const matchResult = ref<JobMatchResult | null>(null)
 const applying = ref(false)
+
+const resumeLoading = ref(false)
+const resumes = ref<ResumeListItem[]>([])
+const selectedResumeId = ref<number | null>(null)
+const usableResumes = computed(() => resumes.value.filter((item) => item.status === 'READY'))
+
+async function loadResumes() {
+  if (!hasJobActions.value) {
+    return
+  }
+  resumeLoading.value = true
+  try {
+    const result = await resumeApi.pageResumes({ page: 1, size: 50 })
+    resumes.value = result.records
+    if (!usableResumes.value.some((item) => item.id === selectedResumeId.value)) {
+      selectedResumeId.value = usableResumes.value.length ? usableResumes.value[0].id : null
+    }
+  } catch {
+    resumes.value = []
+    selectedResumeId.value = null
+  } finally {
+    resumeLoading.value = false
+  }
+}
 
 function formatSalary(row: JobPostItem | null) {
   if (!row || (row.salaryMin === null && row.salaryMax === null)) {
@@ -108,6 +134,7 @@ async function openDetail(row: JobPostItem) {
   detailLoading.value = true
   matchResult.value = null
   detail.value = null
+  void loadResumes()
   try {
     detail.value = await jobApi.getJob(row.id)
   } catch {
@@ -123,7 +150,7 @@ async function handleMatch() {
   }
   matchLoading.value = true
   try {
-    matchResult.value = await jobApi.matchJob(detail.value.id)
+    matchResult.value = await jobApi.matchJob(detail.value.id, selectedResumeId.value)
     if (detail.value) {
       detail.value.matchScore = matchResult.value.matchScore
     }
@@ -139,9 +166,13 @@ async function handleApply() {
   if (!detail.value) {
     return
   }
+  if (!selectedResumeId.value) {
+    ElMessage.warning('请先选择简历；如暂无可用简历，请到“智能简历”上传并完成解析')
+    return
+  }
   try {
     await ElMessageBox.confirm(
-      `确认申请「${detail.value.jobName}」吗？提交后可在“岗位申请”页面跟踪进度。`,
+      `确认使用所选简历申请「${detail.value.jobName}」吗？提交后可在“岗位申请”页面跟踪进度。`,
       '提交岗位申请',
       { type: 'warning', confirmButtonText: '确认申请', cancelButtonText: '取消' }
     )
@@ -150,7 +181,7 @@ async function handleApply() {
   }
   applying.value = true
   try {
-    await jobApi.applyJob(detail.value.id)
+    await jobApi.applyJob(detail.value.id, selectedResumeId.value)
     detail.value.applied = true
     ElMessage.success('申请提交成功')
     void loadJobs()
@@ -250,12 +281,31 @@ onMounted(() => {
           </el-descriptions>
 
           <div v-if="hasJobActions" class="detail-actions">
+            <div class="resume-picker">
+              <span class="resume-picker__label">匹配/投递简历</span>
+              <el-select
+                v-model="selectedResumeId"
+                :loading="resumeLoading"
+                placeholder="请选择简历"
+                style="width: 260px"
+              >
+                <el-option
+                  v-for="item in usableResumes"
+                  :key="item.id"
+                  :label="`${item.title}（v${item.latestVersionNo ?? 1}）`"
+                  :value="item.id"
+                />
+              </el-select>
+              <span v-if="!resumeLoading && !usableResumes.length" class="resume-picker__hint">
+                暂无可用简历，请先到“智能简历”上传并完成解析
+              </span>
+            </div>
             <AppButton v-if="canMatch" type="primary" :loading="matchLoading" @click="handleMatch">计算匹配度</AppButton>
             <AppButton
               v-if="canApply"
               type="success"
               :loading="applying"
-              :disabled="detail.applied || detail.status !== 'PUBLISHED'"
+              :disabled="detail.applied || detail.status !== 'PUBLISHED' || !selectedResumeId"
               @click="handleApply"
             >
               {{ detail.applied ? '已申请' : '一键申请' }}
@@ -275,6 +325,10 @@ onMounted(() => {
               />
             </div>
             <div class="match-panel__body">
+              <p v-if="matchResult.resumeId">
+                <strong>使用简历：</strong>{{ matchResult.resumeTitle || `简历 #${matchResult.resumeId}` }} · 第
+                {{ matchResult.resumeVersionNo ?? 1 }} 版
+              </p>
               <p><strong>技能：</strong>{{ matchResult.skillMatch }}</p>
               <p><strong>学历：</strong>{{ matchResult.educationMatch }}</p>
               <p><strong>意向：</strong>{{ matchResult.intentionMatch }}</p>
@@ -319,6 +373,24 @@ onMounted(() => {
   align-items: center;
   gap: 12px;
   margin-top: 18px;
+}
+
+.resume-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.resume-picker__label {
+  color: var(--app-text-secondary);
+  font-size: 13px;
+}
+
+.resume-picker__hint {
+  color: var(--app-text-secondary);
+  font-size: 12px;
 }
 
 .match-panel {
