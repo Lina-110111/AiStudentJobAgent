@@ -3,6 +3,7 @@ package com.campus.jobagent.modules.interview.dto;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 /**
@@ -17,6 +18,9 @@ public record CreateSessionRequest(
 
         @Min(value = 3, message = "面试题量不能少于 3 题")
         @Max(value = 10, message = "面试题量不能超过 10 题")
-        Integer questionCount
+        Integer questionCount,
+
+        @Positive(message = "岗位 ID 必须为正数")
+        Long jobId
 ) {
 }

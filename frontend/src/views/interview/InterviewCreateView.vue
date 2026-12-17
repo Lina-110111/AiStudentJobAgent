@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   ElAlert,
@@ -7,18 +7,22 @@ import {
   ElFormItem,
   ElInput,
   ElMessage,
+  ElOption,
   ElRadioButton,
   ElRadioGroup,
+  ElSelect,
   ElSlider,
   type FormInstance,
   type FormRules
 } from 'element-plus'
 
 import { interviewApi } from '@/api/interview'
+import { jobApi } from '@/api/job'
 import AppButton from '@/components/common/AppButton.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import { useAuthStore } from '@/stores/auth'
 import { INTERVIEW_SCENE_OPTIONS, type InterviewSceneType } from '@/types/interview'
+import type { JobPostItem } from '@/types/job'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -30,8 +34,11 @@ const creating = ref(false)
 const form = reactive({
   sceneType: 'TECH' as InterviewSceneType,
   position: '',
-  questionCount: 5
+  questionCount: 5,
+  jobId: null as number | null
 })
+const jobs = ref<JobPostItem[]>([])
+const jobsLoading = ref(false)
 
 const rules: FormRules = {
   sceneType: [{ required: true, message: '请选择面试场景', trigger: 'change' }]
@@ -40,6 +47,22 @@ const rules: FormRules = {
 const currentScene = computed(() =>
   INTERVIEW_SCENE_OPTIONS.find((item) => item.value === form.sceneType)
 )
+
+function handleJobChange(jobId: number | null) {
+  form.position = jobs.value.find((item) => item.id === jobId)?.jobName ?? ''
+}
+
+async function loadJobs() {
+  jobsLoading.value = true
+  try {
+    const result = await jobApi.pageJobs({ page: 1, size: 200 })
+    jobs.value = result.records
+  } catch {
+    jobs.value = []
+  } finally {
+    jobsLoading.value = false
+  }
+}
 
 async function submit() {
   if (!formRef.value) {
@@ -53,8 +76,9 @@ async function submit() {
   try {
     const session = await interviewApi.create({
       sceneType: form.sceneType,
-      position: form.position.trim() || null,
-      questionCount: form.questionCount
+      position: form.jobId === null ? form.position.trim() || null : null,
+      questionCount: form.questionCount,
+      jobId: form.jobId
     })
     ElMessage.success('面试训练已创建，开始作答吧')
     await router.push({ name: 'interview-room', params: { id: session.id } })
@@ -62,6 +86,8 @@ async function submit() {
     creating.value = false
   }
 }
+
+onMounted(loadJobs)
 </script>
 
 <template>
@@ -97,12 +123,32 @@ async function submit() {
         class="scene-tip"
       />
 
+      <el-form-item label="关联岗位">
+        <el-select
+          v-model="form.jobId"
+          filterable
+          clearable
+          :loading="jobsLoading"
+          placeholder="选填，选择已发布岗位；不选则为自主训练"
+          style="width: 100%"
+          @change="handleJobChange"
+        >
+          <el-option
+            v-for="item in jobs"
+            :key="item.id"
+            :label="item.companyName ? item.jobName + '｜' + item.companyName : item.jobName"
+            :value="item.id"
+          />
+        </el-select>
+      </el-form-item>
+
       <el-form-item label="目标岗位">
         <el-input
           v-model="form.position"
           maxlength="150"
           show-word-limit
-          placeholder="例如：Java 后端开发工程师（可留空）"
+          :disabled="form.jobId !== null"
+          placeholder="未关联岗位时可自由填写（可留空）"
         />
       </el-form-item>
 

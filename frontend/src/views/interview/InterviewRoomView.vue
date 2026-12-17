@@ -202,7 +202,7 @@ onMounted(load)
           <AppButton
             type="primary"
             :loading="saving || evaluating"
-            :disabled="session?.status === 'FINISHED'"
+            :disabled="saving || evaluating || session?.status === 'FINISHED'"
             @click="submitCurrent"
           >
             提交并评分
