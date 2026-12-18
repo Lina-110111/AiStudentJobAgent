@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.campus.jobagent.common.api.ResultCode;
 import com.campus.jobagent.common.exception.BizException;
 import com.campus.jobagent.common.page.PageResult;
+import com.campus.jobagent.modules.search.service.JobIndexSyncService;
 import com.campus.jobagent.modules.job.dto.ApplicationQuery;
 import com.campus.jobagent.modules.job.dto.ApplicationStatusRequest;
 import com.campus.jobagent.modules.job.dto.JobApplyRequest;
@@ -84,6 +85,8 @@ public class JobServiceImpl implements JobService {
 
     private final ResumeReferenceProvider resumeReferenceProvider;
 
+    private final JobIndexSyncService jobIndexSyncService;
+
     public JobServiceImpl(
             JobPostMapper jobPostMapper,
             JobApplicationMapper jobApplicationMapper,
@@ -93,7 +96,8 @@ public class JobServiceImpl implements JobService {
             SysUserMapper sysUserMapper,
             DataScopeService dataScopeService,
             JobMatchService jobMatchService,
-            ResumeReferenceProvider resumeReferenceProvider) {
+            ResumeReferenceProvider resumeReferenceProvider,
+            JobIndexSyncService jobIndexSyncService) {
         this.jobPostMapper = jobPostMapper;
         this.jobApplicationMapper = jobApplicationMapper;
         this.jobMatchRecordMapper = jobMatchRecordMapper;
@@ -103,6 +107,7 @@ public class JobServiceImpl implements JobService {
         this.dataScopeService = dataScopeService;
         this.jobMatchService = jobMatchService;
         this.resumeReferenceProvider = resumeReferenceProvider;
+        this.jobIndexSyncService = jobIndexSyncService;
     }
 
     @Override
@@ -196,6 +201,7 @@ public class JobServiceImpl implements JobService {
         job.setStatus(resolveStatus(request.status(), JobStatus.DRAFT));
         validateForPublish(job);
         jobPostMapper.insert(job);
+        jobIndexSyncService.upsert(job);
         return toJobView(job, companyNameMap(List.of(job.getCompanyId())).get(job.getCompanyId()));
     }
 
@@ -211,6 +217,7 @@ public class JobServiceImpl implements JobService {
         validateForPublish(job);
         job.setUpdatedAt(LocalDateTime.now());
         jobPostMapper.updateById(job);
+        jobIndexSyncService.upsert(job);
         return toJobView(job, companyNameMap(List.of(job.getCompanyId())).get(job.getCompanyId()));
     }
 
@@ -220,6 +227,7 @@ public class JobServiceImpl implements JobService {
         JobPost job = requireJob(id);
         requireManage(job, principal);
         jobPostMapper.deleteById(id);
+        jobIndexSyncService.delete(id);
     }
 
     @Override

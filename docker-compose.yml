@@ -37,6 +37,7 @@ services:
       - ./deploy/sql/21-cross-module-relations.sql:/docker-entrypoint-initdb.d/21-cross-module-relations.sql:ro
       - ./deploy/sql/22-interview-job.sql:/docker-entrypoint-initdb.d/22-interview-job.sql:ro
       - ./deploy/sql/23-rbac-admin-menu-dictionary.sql:/docker-entrypoint-initdb.d/23-rbac-admin-menu-dictionary.sql:ro
+      - ./deploy/sql/24-search-permissions.sql:/docker-entrypoint-initdb.d/24-search-permissions.sql:ro
     healthcheck:
       test:
         - CMD-SHELL
@@ -45,6 +46,31 @@ services:
       timeout: 5s
       retries: 12
       start_period: 30s
+    networks:
+      - jobagent_net
+
+  elasticsearch:
+    build:
+      context: ./deploy/elasticsearch
+    image: ai-student-job-agent-elasticsearch:local
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+      - TZ=Asia/Shanghai
+    ports:
+      - "9200:9200"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - curl -fsS http://127.0.0.1:9200/_cluster/health >/dev/null
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
     networks:
       - jobagent_net
 
@@ -60,6 +86,7 @@ services:
       DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-ai_student_job_agent}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
       DB_USERNAME: ${MYSQL_USER:-jobagent}
       DB_PASSWORD: ${MYSQL_PASSWORD:?请在未提交的 .env 中设置 MYSQL_PASSWORD}
+      ES_URIS: http://elasticsearch:9200
       JWT_SECRET: ${JWT_SECRET:?请在未提交的 .env 中设置 JWT_SECRET}
       JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-720}
       JWT_ISSUER: ${JWT_ISSUER:-ai-student-job-agent}
@@ -82,6 +109,8 @@ services:
       - backend_logs:/app/logs
     depends_on:
       mysql:
+        condition: service_healthy
+      elasticsearch:
         condition: service_healthy
     healthcheck:
       test:
@@ -120,6 +149,7 @@ volumes:
   mysql_data:
   resume_uploads:
   backend_logs:
+  es_data:
 
 networks:
   jobagent_net:

@@ -63,3 +63,8 @@
 1. `23-rbac-admin-menu-dictionary.sql`：新增 `sys_user_invitation`、`sys_dict_type`、`sys_dict_item` 三张表，以及邀请、字典管理和字典读取权限。
 2. 同一脚本初始化 `user_status`、`role_code`、`job_status`、`application_status`、`internship_status`、`resume_status`、`interview_scene`、`permission_type` 八组运行时字典。
 3. 邀请令牌只存 HMAC-SHA256 摘要；脚本不创建邀请记录，也不包含密码。执行后管理员重新登录以加载新菜单和字典权限。
+
+## 全文检索模块脚本（成员3）
+
+1. `24-search-permissions.sql`：新增全文检索模块权限——菜单 `menu.search`（`/search`，排序 35）、页面 `page.search`，以及接口 `api.search.jobs`、`api.search.policies`、`api.search.index.status`、`api.search.index.rebuild`；学生、辅导员、HR、院系管理员拥有菜单/页面/检索/状态只读权限，`api.search.index.rebuild` 仅授予院系管理员。脚本通过子查询解析角色与父菜单 ID（不硬编码 ID），并使用唯一键 + `ON DUPLICATE KEY UPDATE` 保证可重复执行。
+2. 该脚本为核心自动执行脚本，已加入 `docker-compose.yml` 的 MySQL 初始化挂载列表。执行后相关用户重新登录以加载“全文检索”菜单。

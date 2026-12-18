@@ -9,6 +9,7 @@ import {
   Lock,
   Memo,
   Notebook,
+  Search,
   Setting,
   Star,
   Suitcase,
@@ -34,6 +35,7 @@ const menuIcons: Record<string, typeof HomeFilled> = {
   'menu.interview': ChatDotRound,
   'menu.policy': Document,
   'menu.dashboard': DataLine,
+  'menu.search': Search,
   'menu.auth': Lock,
   'menu.system': Setting
 }
@@ -57,6 +59,7 @@ const pageIcons: Record<string, typeof HomeFilled> = {
   'page.policy.list': Document,
   'page.policy.qa': ChatDotRound,
   'page.policy.management': Setting,
+  'page.search': Search,
   'page.dashboard.employment': DataLine
 }
 

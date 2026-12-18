@@ -6,6 +6,8 @@ spring:
     url: jdbc:mysql://localhost:3306/ai_student_job_agent?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
     username: root
     password: ${DB_PASSWORD}
+  elasticsearch:
+    uris: http://localhost:9200
   mail:
     host: smtp.qq.com
     port: 465
