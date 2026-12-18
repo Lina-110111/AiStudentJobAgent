@@ -26,6 +26,7 @@ import com.campus.jobagent.modules.interview.vo.SessionListItemView;
 import com.campus.jobagent.modules.interview.vo.SessionView;
 import com.campus.jobagent.modules.job.service.JobReferenceQueryService;
 import com.campus.jobagent.modules.job.vo.JobReferenceView;
+import com.campus.jobagent.modules.notification.service.NotificationService;
 import com.campus.jobagent.security.JwtPrincipal;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -82,6 +83,9 @@ class InterviewServiceImplTest {
 
     @Mock
     private JobReferenceQueryService jobReferenceQueryService;
+
+    @Mock
+    private NotificationService notificationService;
 
     @InjectMocks
     private InterviewServiceImpl service;
@@ -312,6 +316,8 @@ class InterviewServiceImplTest {
         assertEquals("已有评价", view.evaluation());
         verify(sessionMapper).updateById(session);
         assertEquals(InterviewStatus.FINISHED, session.getStatus());
+        verify(notificationService).create(1L, "INTERVIEW_FINISHED", "AI 面试训练已完成",
+                "后端开发工程师的评分报告已生成，请查看详细反馈。", "INTERVIEW", 1L);
     }
 
     @Test

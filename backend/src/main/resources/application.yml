@@ -33,6 +33,26 @@ spring:
     uris: ${ES_URIS:http://localhost:9200}
     connection-timeout: 3s
     socket-timeout: 10s
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      retries: ${KAFKA_PRODUCER_RETRIES:1000000}
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 1
+        request.timeout.ms: 10000
+        delivery.timeout.ms: 30000
+    consumer:
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      enable-auto-commit: false
+      auto-offset-reset: earliest
+      max-poll-records: 50
+    listener:
+      ack-mode: manual_immediate
 
 mybatis-plus:
   configuration:
@@ -46,6 +66,21 @@ mybatis-plus:
       logic-not-delete-value: 0
 
 app:
+  instance-id: ${INSTANCE_ID:${HOSTNAME:local}}
+  notification:
+    kafka:
+      topic: ${KAFKA_NOTIFICATION_TOPIC:jobagent.notification}
+      consumer-group-prefix: ${KAFKA_CONSUMER_GROUP_PREFIX:notification-broadcast-}
+      listener-enabled: ${KAFKA_LISTENER_ENABLED:true}
+    outbox:
+      poll-interval-ms: ${NOTIFICATION_OUTBOX_POLL_INTERVAL_MS:1000}
+      initial-delay-ms: ${NOTIFICATION_OUTBOX_INITIAL_DELAY_MS:2000}
+      batch-size: ${NOTIFICATION_OUTBOX_BATCH_SIZE:50}
+      max-retries: ${NOTIFICATION_OUTBOX_MAX_RETRIES:5}
+      send-timeout-seconds: ${NOTIFICATION_SEND_TIMEOUT_SECONDS:10}
+      lease-seconds: ${NOTIFICATION_LEASE_SECONDS:60}
+      retry-base-seconds: ${NOTIFICATION_RETRY_BASE_SECONDS:2}
+      retry-max-seconds: ${NOTIFICATION_RETRY_MAX_SECONDS:300}
   mail:
     enabled: true
   security:

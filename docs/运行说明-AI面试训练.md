@@ -10,6 +10,7 @@
 | Maven | 3.9.x | 可用 IDEA 内置 Maven |
 | Node.js | 20.19+ / 22.12+ | 前端 Vite 8.4.2 要求 |
 | MySQL | 8.0 | 字符集 `utf8mb4`，库名 `ai_student_job_agent` |
+| Kafka | 3.8.x（KRaft） | 第三阶段实时通知；本地默认 `localhost:9092` |
 | DBeaver | 任意近期版本 | 执行 SQL 脚本（也可用 mysql 命令行） |
 
 敏感配置通过环境变量注入，仓库内不保存明文：
@@ -30,6 +31,8 @@ APP_SECURITY_HMAC_SECRET=<至少 32 字节随机串>
 3. 本模块脚本：
    - `deploy/sql/13-interview.sql`：4 张表（场次、问题、回答、评分）
    - `deploy/sql/14-interview-permissions.sql`：面试菜单/页面/接口权限，授权 STUDENT
+   - `deploy/sql/22-interview-job.sql`：可选岗位关联
+   - `deploy/sql/25-realtime-notification.sql`：第三阶段通知、Outbox、消费去重与通知权限
 
 两个脚本均可重复执行（建表 `IF NOT EXISTS`，种子用唯一键或存在性判断）。
 
@@ -65,7 +68,7 @@ npm run dev
 | --- | --- | --- |
 | `student01` | STUDENT | `student_profile`：学号 2024110135，演示班级，本科，2026 届；`email_verified_at` 必须非空 |
 
-演示密码仅用于本地联调（`Interview@123`），不要用于正式环境。正式环境可由管理员在「用户管理」创建账号并分配 STUDENT 角色。
+演示密码仅用于本地联调，请通过本机安全渠道获取，不要写入仓库或用于正式环境。正式环境可由管理员在「用户管理」创建账号并分配 STUDENT 角色。
 
 ## 5. 页面入口
 
@@ -121,3 +124,23 @@ Key 只放本机环境变量，不提交仓库。
 | 6 | 打开面试历史记录 | 列表显示场景、岗位、得分、状态与时间 |
 
 异常演示：未登录访问 → 401；题量填 20 → 400；访问不存在的会话 → 404；对已结束会话继续作答 → 409。
+
+## 9. 第三阶段：实时通信与消息队列
+
+启动前增加 Kafka 配置（本地默认值已可用于 `localhost:9092`）：
+
+```bash
+KAFKA_BOOTSTRAP_SERVERS=localhost:9092
+KAFKA_NOTIFICATION_TOPIC=jobagent.notification
+INSTANCE_ID=local
+```
+
+Docker Compose 已加入 Kafka KRaft 单节点，宿主机与容器外部监听端口均为 `9092`；容器内后端通过 `kafka:29092` 访问。执行 `docker compose up -d kafka` 可先启动 Kafka。前端、后端、ES、MySQL、Kafka 的宿主机端口依次为 `8088`、`8080`、`9200`、`3307`、`9092`。Nginx 与 Vite 均已代理 `/ws/notifications` 的真实 WebSocket Upgrade。
+
+本地启动多个后端实例时，必须分别设置不同且稳定的 `INSTANCE_ID`（如 `local-a`、`local-b`），才能形成独立消费组并验证多实例广播。执行 25 号 SQL 后重新登录，以刷新菜单和权限。
+
+通知中心入口为 `/notifications`，权限为 `page.notification.center`。面试最后一题评分完成或实习审批状态变化时，业务事务同时写入通知和 Outbox；后台收到 Kafka `acks=all` 确认后才将 Outbox 标为 `SENT`。每个后端实例使用独立消费组实现多实例广播，消费去重表避免重复推送。
+
+浏览器每 15 秒发送应用层 `PING`，服务端返回 `PONG`；断线后按 1、2、4…30 秒指数退避重连。WebSocket 地址只携带 60 秒有效的专用票据，长期 accessToken 不能用于握手。通知以用户 ID 为 Kafka key，消费者手动确认；浏览器收到通知后发送 `ACK`，未 ACK 的通知在重连时补发。
+
+院系管理员可在通知中心查看 Outbox 待投递、发送中、失败数量和最早积压时间，并将失败消息重新入队。生产者超过重试上限后标记 `FAILED`，消费者异常经过指数退避后进入 `jobagent.notification.DLT`。

@@ -161,3 +161,28 @@ evaluation: session=15 count=1 source=AI model=deepseek-chat
 - 历史列表 `SessionListItemView` 只返回 `position` 快照，不返回 `jobId/jobName`（详情与创建响应已返回），避免为列表额外增加可推导字段；如后续需要跳转岗位详情，再按组长确认补充。
 - 岗位可见性按成员 3 提供的 `requireVisibleJob` 统一判定，未在本模块重复实现岗位状态规则。
 - 未使用第二个学生账号做「访问他人场次」的真实 HTTP 越权验证，该分支由单元测试覆盖（403）。
+
+## 8. 第三阶段：实时通信与消息队列（成员五）
+
+### 8.1 自动化回归
+
+| 项目 | 命令/方式 | 结果 |
+| --- | --- | --- |
+| 后端全量测试 | `mvn -q test` | 50 个测试套件，242 个测试通过，0 failure、0 error、0 skipped |
+| 前端构建 | `npm run build` | `vue-tsc` 类型检查与 Vite 生产构建通过 |
+| Compose 静态配置 | 用临时非敏感占位值填充必填变量后执行 `docker compose --env-file .env.example config --quiet` | 通过；仅验证配置展开，不代表容器部署验收 |
+
+通知模块新增 20 个测试，覆盖事务内通知与 Outbox 原子写入、Broker ACK 后状态推进、失败退避与最终失败时停止本批、租约竞争、消费幂等、手动 ACK、离线补发、PING/PONG、客户端 ACK、真实 WebSocket Upgrade 和真实 Kafka Broker 保序/广播。另有 3 个 WebSocket 票据测试，验证普通访问令牌与短期 WS 票据不能混用。
+
+### 8.2 真实协议与真实中间件证据
+
+- `NotificationWebSocketIntegrationTest` 使用随机端口 Tomcat 与 JDK `HttpClient` WebSocket 客户端完成真实 HTTP Upgrade，验证 CONNECTED、PING/PONG、ACK/ACK_OK；普通长期 access token 握手被 HTTP 401 拒绝，不是用 HTTP 200 冒充 WebSocket 成功。
+- `NotificationKafkaIntegrationTest` 使用 KRaft 模式 `@EmbeddedKafka`（3 个分区）、真实生产者和消费者。同一 `recipientId` 的两条事件进入 partition 0，offset 依次为 0、1；两个独立消费组均收到两条事件，验证分区键保序和多实例广播基础。
+- `NotificationOutboxDispatcherTest` 验证发送异常重试及达到最大次数转 FAILED 时均停止当前批次，防止同用户后序消息越过前序消息。
+- 实习审批通过与 AI 面试完成通过既有业务测试验证通知调用；退回、驳回和办结已在对应事务路径接入同一通知服务，待部署环境做端到端验收。
+
+### 8.3 本机验证边界
+
+- 本机 Docker Desktop Linux Engine 未运行，`docker info` 返回命名管道不存在，因此未宣称 Docker Compose 容器启动、25 号 SQL 实际迁移、浏览器 WebSocket 代理、多进程业务联调或 Kafka 故障演练通过。
+- 上述真实协议测试是独立自动化测试证据；Docker/MySQL/Nginx/浏览器端到端验收仍由组长部署环境执行。
+- 未提交真实密码、JWT 密钥、SMTP 授权码或本地 `.env`；演示环境敏感值由未提交的 `.env` 注入。

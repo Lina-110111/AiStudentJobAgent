@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
 import java.util.List;
+import java.util.UUID;
 
 @Component
 public class JwtTokenProvider {
@@ -107,8 +108,8 @@ public class JwtTokenProvider {
             return false;
         }
         try {
-            parseClaims(token);
-            return true;
+            Claims claims = parseClaims(token);
+            return claims.get("tokenUse") == null;
         } catch (JwtException | IllegalArgumentException exception) {
             return false;
         }
@@ -147,6 +148,34 @@ public class JwtTokenProvider {
             return List.of();
         }
         return values.stream().map(String::valueOf).toList();
+    }
+
+    /** 仅用于 WebSocket 握手的短期票据，不能作为普通 API 访问令牌使用。 */
+    public String generateWebSocketTicket(JwtPrincipal principal) {
+        if (secretKey == null) {
+            throw new IllegalStateException("JWT_SECRET 尚未配置，不能签发 WebSocket 票据");
+        }
+        Instant now = Instant.now();
+        return Jwts.builder()
+                .issuer(issuer)
+                .subject(principal.username())
+                .claim("userId", principal.userId())
+                .claim("roleCode", principal.roleCode())
+                .claim("roles", principal.roleCodes())
+                .claim("tokenUse", "WEBSOCKET")
+                .id(UUID.randomUUID().toString())
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(now.plus(60, ChronoUnit.SECONDS)))
+                .signWith(secretKey, Jwts.SIG.HS256)
+                .compact();
+    }
+
+    public JwtPrincipal parseWebSocketTicket(String ticket) {
+        Claims claims = parseClaims(ticket);
+        if (!"WEBSOCKET".equals(claims.get("tokenUse", String.class))) {
+            throw new JwtException("令牌用途不是 WebSocket 握手");
+        }
+        return toPrincipal(claims);
     }
 
     public long getExpireMinutes() {
