@@ -1,0 +1,50 @@
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0,
+    "analysis": {
+      "analyzer": {
+        "ik_index_analyzer": { "type": "custom", "tokenizer": "ik_max_word" },
+        "ik_search_analyzer": { "type": "custom", "tokenizer": "ik_smart" }
+      }
+    }
+  },
+  "mappings": {
+    "properties": {
+      "id": { "type": "keyword" },
+      "jobName": {
+        "type": "text",
+        "analyzer": "ik_index_analyzer",
+        "search_analyzer": "ik_search_analyzer"
+      },
+      "jobType": { "type": "keyword" },
+      "city": { "type": "keyword" },
+      "educationRequirement": { "type": "keyword" },
+      "salaryMin": { "type": "double" },
+      "salaryMax": { "type": "double" },
+      "jobDescription": {
+        "type": "text",
+        "analyzer": "ik_index_analyzer",
+        "search_analyzer": "ik_search_analyzer"
+      },
+      "requirements": {
+        "type": "text",
+        "analyzer": "ik_index_analyzer",
+        "search_analyzer": "ik_search_analyzer"
+      },
+      "status": { "type": "keyword" },
+      "companyId": { "type": "keyword" },
+      "companyName": {
+        "type": "text",
+        "analyzer": "ik_index_analyzer",
+        "search_analyzer": "ik_search_analyzer",
+        "fields": {
+          "keyword": { "type": "keyword", "ignore_above": 256 }
+        }
+      },
+      "deadline": { "type": "date" },
+      "createdAt": { "type": "date" },
+      "updatedAt": { "type": "date" }
+    }
+  }
+}

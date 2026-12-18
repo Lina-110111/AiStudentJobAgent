@@ -17,6 +17,7 @@ import com.campus.jobagent.modules.job.mapper.JobMatchRecordMapper;
 import com.campus.jobagent.modules.job.mapper.JobPostMapper;
 import com.campus.jobagent.modules.job.vo.JobApplicationView;
 import com.campus.jobagent.modules.resume.dto.ResumeContent;
+import com.campus.jobagent.modules.search.service.JobIndexSyncService;
 import com.campus.jobagent.modules.user.entity.StudentProfile;
 import com.campus.jobagent.modules.user.entity.SysUser;
 import com.campus.jobagent.modules.user.mapper.StudentProfileMapper;
@@ -75,6 +76,9 @@ class JobServiceImplTest {
 
     @Mock
     private ResumeReferenceProvider resumeReferenceProvider;
+
+    @Mock
+    private JobIndexSyncService jobIndexSyncService;
 
     @InjectMocks
     private JobServiceImpl jobService;

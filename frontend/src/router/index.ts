@@ -5,6 +5,7 @@ import { internshipRoutes } from './internshipRoutes'
 import { interviewRoutes } from './interviewRoutes'
 import { jobRoutes } from './jobRoutes'
 import { resumeRoutes } from './resumeRoutes'
+import { searchRoutes } from './searchRoutes'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -55,6 +56,7 @@ const routes: RouteRecordRaw[] = [
       ...resumeRoutes,
       ...internshipRoutes,
       ...interviewRoutes,
+      ...searchRoutes,
       {
         path: 'admin/users',
         name: 'user-management',
