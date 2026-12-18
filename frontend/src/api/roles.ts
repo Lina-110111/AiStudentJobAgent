@@ -19,5 +19,21 @@ export const rolesApi = {
     return http.get<RolePermissions>(
       `/roles/${encodeURIComponent(roleCode)}/permissions`
     )
+  },
+  replacePermissions(roleCode: string, permissionIds: number[]) {
+    return http.put<RolePermissions>(
+      `/roles/${encodeURIComponent(roleCode)}/permissions`,
+      { permissionIds }
+    )
+  },
+  addPermission(roleCode: string, permissionCode: string) {
+    return http.post<RolePermissions>(
+      `/roles/${encodeURIComponent(roleCode)}/permissions/${encodeURIComponent(permissionCode)}`
+    )
+  },
+  removePermission(roleCode: string, permissionCode: string) {
+    return http.delete<RolePermissions>(
+      `/roles/${encodeURIComponent(roleCode)}/permissions/${encodeURIComponent(permissionCode)}`
+    )
   }
 }

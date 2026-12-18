@@ -57,3 +57,9 @@
 1. `21-cross-module-relations.sql`：为岗位模块自己的 `job_application` 增加投递版本 `resume_version_id`，为 `job_match_record` 增加匹配版本 `resume_version_id`，两列均可空、脚本可重复执行（列已存在时跳过）；不修改 `resume`、`resume_version` 等他人模块的表。
 2. 同步更新 `08-job-matching.sql` 的建表语句，全新环境直接包含两个版本字段。
 3. 版本 ID 来自简历契约 `resolveForCurrentStudent` 返回的 `versionId`，岗位模块只调用该契约，不直接查简历表；历史数据两列保持 NULL，不做回填。
+
+## 管理员开通、动态菜单与运行时字典（成员1）
+
+1. `23-rbac-admin-menu-dictionary.sql`：新增 `sys_user_invitation`、`sys_dict_type`、`sys_dict_item` 三张表，以及邀请、字典管理和字典读取权限。
+2. 同一脚本初始化 `user_status`、`role_code`、`job_status`、`application_status`、`internship_status`、`resume_status`、`interview_scene`、`permission_type` 八组运行时字典。
+3. 邀请令牌只存 HMAC-SHA256 摘要；脚本不创建邀请记录，也不包含密码。执行后管理员重新登录以加载新菜单和字典权限。

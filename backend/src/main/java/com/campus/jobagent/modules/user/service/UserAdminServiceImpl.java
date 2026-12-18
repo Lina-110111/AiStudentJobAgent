@@ -111,11 +111,11 @@ public class UserAdminServiceImpl implements UserAdminService {
             UserPageQuery query) {
         long pageNumber = query.page() == null ? 1 : query.page();
         long pageSize = query.size() == null ? 10 : query.size();
-        List<Long> accessibleUserIds = dataScopeService
-                .getAccessibleUserIds(operatorUserId)
-                .stream()
-                .sorted()
-                .toList();
+        List<Long> accessibleUserIds = isCollegeAdmin(operatorUserId)
+                ? userMapper.selectAllNonDeletedIds()
+                : dataScopeService.getAccessibleUserIds(operatorUserId).stream()
+                        .sorted()
+                        .toList();
         if (accessibleUserIds.isEmpty()) {
             return new PageResult<>(List.of(), 0, pageNumber, pageSize);
         }
@@ -404,10 +404,16 @@ public class UserAdminServiceImpl implements UserAdminService {
         if (user == null) {
             throw new BizException(ResultCode.NOT_FOUND, "用户不存在");
         }
-        if (!dataScopeService.canAccessUser(operatorUserId, targetUserId)) {
+        if (!isCollegeAdmin(operatorUserId)
+                && !dataScopeService.canAccessUser(operatorUserId, targetUserId)) {
             throw new BizException(ResultCode.FORBIDDEN, "无权访问该用户");
         }
         return user;
+    }
+
+    private boolean isCollegeAdmin(Long userId) {
+        return rolePermissionQueryService.findRoleCodesByUserId(userId)
+                .contains(RoleCode.COLLEGE_ADMIN.name());
     }
 
     private UserDetailView toDetailView(

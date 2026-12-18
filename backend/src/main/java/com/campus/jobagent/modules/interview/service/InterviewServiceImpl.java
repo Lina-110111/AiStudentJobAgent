@@ -27,7 +27,10 @@ import com.campus.jobagent.modules.interview.vo.QuestionReportView;
 import com.campus.jobagent.modules.interview.vo.QuestionView;
 import com.campus.jobagent.modules.interview.vo.SessionListItemView;
 import com.campus.jobagent.modules.interview.vo.SessionView;
+import com.campus.jobagent.modules.job.service.JobReferenceQueryService;
+import com.campus.jobagent.modules.job.vo.JobReferenceView;
 import com.campus.jobagent.security.JwtPrincipal;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -64,18 +67,22 @@ public class InterviewServiceImpl implements InterviewService {
 
     private final InterviewEvaluator evaluator;
 
+    private final JobReferenceQueryService jobReferenceQueryService;
+
     public InterviewServiceImpl(InterviewSessionMapper sessionMapper,
                                 InterviewQuestionMapper questionMapper,
                                 InterviewAnswerMapper answerMapper,
                                 InterviewEvaluationMapper evaluationMapper,
                                 InterviewQuestionGenerator questionGenerator,
-                                InterviewEvaluator evaluator) {
+                                InterviewEvaluator evaluator,
+                                JobReferenceQueryService jobReferenceQueryService) {
         this.sessionMapper = sessionMapper;
         this.questionMapper = questionMapper;
         this.answerMapper = answerMapper;
         this.evaluationMapper = evaluationMapper;
         this.questionGenerator = questionGenerator;
         this.evaluator = evaluator;
+        this.jobReferenceQueryService = jobReferenceQueryService;
     }
 
     @Override
@@ -83,7 +90,12 @@ public class InterviewServiceImpl implements InterviewService {
     public SessionView createSession(CreateSessionRequest request, JwtPrincipal principal) {
         InterviewSceneType sceneType = parseSceneType(request.sceneType());
         int expected = request.questionCount() == null ? DEFAULT_QUESTION_COUNT : request.questionCount();
-        String position = StringUtils.hasText(request.position()) ? request.position().trim() : null;
+        JobReferenceView job = request.jobId() == null
+                ? null
+                : jobReferenceQueryService.requireVisibleJob(request.jobId(), principal);
+        String position = job != null
+                ? job.jobName()
+                : StringUtils.hasText(request.position()) ? request.position().trim() : null;
         List<String> contents = questionGenerator.generate(sceneType, position, expected);
         if (contents.isEmpty()) {
             throw new BizException(ResultCode.SYSTEM_ERROR, "面试题目生成失败，请稍后重试");
@@ -91,6 +103,7 @@ public class InterviewServiceImpl implements InterviewService {
 
         InterviewSession session = new InterviewSession();
         session.setUserId(principal.userId());
+        session.setJobId(job == null ? null : job.jobId());
         session.setSceneType(sceneType);
         session.setPosition(position);
         session.setStatus(InterviewStatus.IN_PROGRESS);
@@ -205,7 +218,21 @@ public class InterviewServiceImpl implements InterviewService {
         evaluation.setSuggestions(String.join("\n", result.suggestions()));
         evaluation.setSourceType(result.sourceType());
         evaluation.setModelName(result.modelName());
-        evaluationMapper.insert(evaluation);
+        try {
+            evaluationMapper.insert(evaluation);
+        } catch (DuplicateKeyException ex) {
+            // 并发评分：另一请求已为该回答写入评分（唯一键 uk_interview_evaluation_answer），
+            // 直接返回已存在的评分，避免向前端抛 500。
+            InterviewEvaluation conflict = evaluationMapper.selectOne(
+                    Wrappers.<InterviewEvaluation>lambdaQuery()
+                            .eq(InterviewEvaluation::getAnswerId, answer.getId())
+                            .last("LIMIT 1"));
+            if (conflict != null) {
+                refreshSessionStatus(session);
+                return toView(conflict);
+            }
+            throw ex;
+        }
 
         refreshSessionStatus(session);
         return toView(evaluation);
@@ -402,6 +429,8 @@ public class InterviewServiceImpl implements InterviewService {
         return new SessionView(
                 session.getId(),
                 session.getSceneType().name(),
+                session.getJobId(),
+                session.getJobId() == null ? null : session.getPosition(),
                 session.getPosition(),
                 session.getStatus().name(),
                 session.getQuestionCount(),

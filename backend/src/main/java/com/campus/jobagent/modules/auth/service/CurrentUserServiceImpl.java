@@ -4,6 +4,7 @@ import com.campus.jobagent.common.api.ResultCode;
 import com.campus.jobagent.common.exception.BizException;
 import com.campus.jobagent.modules.auth.vo.CurrentUserView;
 import com.campus.jobagent.modules.auth.vo.LoginUserView;
+import com.campus.jobagent.modules.auth.vo.MenuNodeView;
 import com.campus.jobagent.modules.auth.vo.StudentProfileView;
 import com.campus.jobagent.modules.user.entity.StudentProfile;
 import com.campus.jobagent.modules.user.enums.RoleCode;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Comparator;
 
 @Service
 public class CurrentUserServiceImpl implements CurrentUserService {
@@ -83,6 +85,39 @@ public class CurrentUserServiceImpl implements CurrentUserService {
                 roles,
                 permissions,
                 menuPermissions,
-                studentProfile);
+                studentProfile,
+                buildMenus(permissionDetails));
+    }
+
+    private List<MenuNodeView> buildMenus(List<PermissionView> details) {
+        List<PermissionView> pages = details.stream()
+                .filter(item -> "PAGE".equals(item.permissionType()))
+                .filter(item -> item.permissionId() != null && item.parentId() != null)
+                .toList();
+        return details.stream()
+                .filter(item -> "MENU".equals(item.permissionType()))
+                .filter(item -> item.permissionId() != null)
+                .sorted(Comparator
+                        .comparing((PermissionView item) ->
+                                item.sortNo() == null ? Integer.MAX_VALUE : item.sortNo())
+                        .thenComparing(PermissionView::permissionId))
+                .map(menu -> {
+                    List<MenuNodeView> children = pages.stream()
+                            .filter(page -> menu.permissionId().equals(page.parentId()))
+                            .sorted(Comparator
+                                    .comparing((PermissionView item) ->
+                                            item.sortNo() == null ? Integer.MAX_VALUE : item.sortNo())
+                                    .thenComparing(PermissionView::permissionId))
+                            .map(page -> new MenuNodeView(
+                                    page.permissionId(), page.permissionCode(), page.permissionName(),
+                                    page.resourcePath(), page.permissionType(), page.sortNo(),
+                                    List.of()))
+                            .toList();
+                    return new MenuNodeView(
+                            menu.permissionId(), menu.permissionCode(), menu.permissionName(),
+                            menu.resourcePath(), menu.permissionType(), menu.sortNo(), children);
+                })
+                .filter(menu -> !menu.children().isEmpty())
+                .toList();
     }
 }

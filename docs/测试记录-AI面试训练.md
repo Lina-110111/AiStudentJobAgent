@@ -24,7 +24,7 @@
 | 后端启动 | `mvn spring-boot:run` | 启动成功，8080 监听正常 |
 | 健康检查 | `GET /api/v1/health` | `code=200`，`status=UP` |
 
-说明：本模块当前**未新增单元测试类**，接口正确性与异常分支由第 3 节 API 级联调覆盖。
+说明：第一阶段未新增单元测试类，接口正确性与异常分支由第 3 节 API 级联调覆盖；第二阶段已补充单元测试，见第 7 节。
 
 ## 3. API 级真实联调
 
@@ -91,6 +91,73 @@ AI 通道已真实验证：在 `application-local.yml`（`profile=local`）配�
 - 异常覆盖 401（未登录）、400（参数/枚举校验）、404（资源不存在/跨会话）、409（会话已结束），与统一响应体一致。
 - 前端类型检查通过，4 个页面均以真实数据验证。
 - 已知限制：
-  - 未配置 AI Key，真实大模型调用未测试，当前只验证了 RULE 降级链路；
-  - 本模块暂无单元测试类；
+  - 第一阶段未配置 AI Key，真实大模型调用未测试，当前只验证了 RULE 降级链路（第二阶段已补测 AI 通道）；
+  - 第一阶段无单元测试类（第二阶段已补充）；
   - 越权访问仅验证了「未登录」，未用第二个学生账号验证「访问他人会话」。
+
+## 7. 第二阶段集成修复测试（2026-12-17）
+
+本节对应组长第二阶段分工：创建面试时可选 `jobId`、岗位可见性校验、岗位名称快照、保留自主面试训练。
+
+### 7.1 环境补充（仅本机测试库）
+
+| 操作 | 原因 | 范围 |
+| --- | --- | --- |
+| 执行 `deploy/sql/08-job-matching.sql` | 测试库缺少 `job_post` 等岗位表，无法验证 `jobId` | 只建岗位模块自己的表 |
+| 执行 `deploy/sql/09-job-matching-permissions.sql` | 学生缺少 `api.job.page`，岗位查询返回 403 | 只新增岗位权限与角色关系 |
+| 执行 `deploy/sql/22-interview-job.sql` | 为 `interview_session` 增加 `job_id` 与索引（方案已由组长确认） | 只改面试表 |
+| `UPDATE sys_user SET email_verified_at=NOW() WHERE username='student_demo'` | 演示学生邮箱未验证无法登录 | 只改演示数据 |
+| 插入 2 条测试岗位 | 1 条 `PUBLISHED`（id=4）、1 条 `DRAFT`（id=5）用于可见性对比 | 测试后已删除 |
+| 执行 `deploy/sql/17-demo-accounts.sql` | 创建四类角色演示账号 | 未改表结构 |
+
+### 7.2 自动化测试
+
+| 测试 | 命令 | 结果 |
+| --- | --- | --- |
+| 面试模块单元测试 | `mvn -o test -Dtest=InterviewServiceImplTest` | 17 项全部通过 |
+| 岗位只读契约测试 | `mvn -o test -Dtest=JobReferenceQueryServiceTest` | 6 项全部通过 |
+| 后端全量回归 | `mvn -o test` | 191 项全部通过，0 失败 0 错误 |
+| 前端类型检查 | `npx vue-tsc --noEmit` | 退出码 0 |
+| 前端构建 | `npm run build` | 构建成功 |
+| 后端启动 | `mvn spring-boot:run`（`profile=local`） | 8080 监听，`GET /api/v1/health` 返回 `UP` |
+
+单元测试覆盖的集成点：不传 `jobId` 创建自主训练、空白岗位名、岗位名去空格、非法场景 400、题目为空、他人场次 403、场次不存在 404、已结束 409、跨会话题目 404、重复作答覆盖并清旧评分、重复评分幂等、并发唯一键冲突返回已有评分、给他人回答评分 404、报告平均分与建议去重、分页参数收敛、关联岗位名称快照、伪造岗位名被忽略、岗位不可见时不落库。
+
+### 7.3 接口级真实联调（11/11 通过）
+
+登录方式：`POST /api/v1/auth/captcha`（`type=MATH`）按返回的算术表达式计算答案，再 `POST /api/v1/auth/login` 获取 `accessToken`。
+
+| 用例 | 请求要点 | 预期 | 实际结果 |
+| --- | --- | --- | --- |
+| T0 学生查询可见岗位 | `GET /jobs/page?page=1&size=20` | 200 且含已发布岗 | 200，命中测试岗位 id=4 |
+| T1 关联岗位 + 快照防伪造 | `jobId=4`，同时传 `position=FakePosition` | 200，`position` 取服务端岗位名 | 通过，`position == jobName`，伪造值被忽略 |
+| T2 不传 `jobId` 自主训练 | `position=SelfTraining-DataAnalyst` | 200，`jobId`/`jobName` 为空 | 通过，`position` 保留手填值 |
+| T3 无岗位无手填名称 | 只传场景与题量 | 200，`jobId`/`position` 为空 | 通过 |
+| T4 草稿岗位不可见 | `jobId=5`（`DRAFT`） | 404 | 404「岗位不存在或已下架」 |
+| T5 岗位不存在 | `jobId=999999` | 404 | 404「岗位不存在或已删除」 |
+| T6 `jobId` 非法 | `jobId=-1` | 400 | 400「岗位 ID 必须为正数」 |
+| T7 场景非法 | `sceneType=UNKNOWN` | 400 | 400「面试场景不合法，可选值：TECH、MANAGEMENT、COMPREHENSIVE」 |
+| T8 关联场次详情 | `GET /sessions/{id}` | 200 且含 `jobId/jobName` | 通过，`jobId=4`，`position == jobName` |
+| T9 历史列表快照 | `GET /sessions/page` | 200 且保留岗位快照 | 通过，列表项 `position` 为岗位名 |
+| T10 关联场次完整流程 | 出题 → 3 次作答 → 评分 → 报告 | 全链路成功 | 通过，`sourceType=AI`、`model=deepseek-chat` |
+
+### 7.4 落库核对（JDBC 直查）
+
+```text
+sess id=15 user=2 job_id=4    scene=TECH position=<服务端岗位名称快照> status=IN_PROGRESS q=3
+sess id=16 user=2 job_id=null scene=TECH position=SelfTraining-DataAnalyst
+sess id=17 user=2 job_id=null scene=COMPREHENSIVE position=null
+evaluation: session=15 count=1 source=AI model=deepseek-chat
+```
+
+结论：关联岗位时 `job_id` 与 `position` 快照同时落库；自主训练时两者为空或仅保留手填岗位名。
+
+### 7.5 测试数据清理
+
+联调产生的 9 个场次、27 道题、9 条回答、3 条评分和 2 条测试岗位已全部删除，测试库只保留表结构与权限增量。
+
+### 7.6 第二阶段的已知限制
+
+- 历史列表 `SessionListItemView` 只返回 `position` 快照，不返回 `jobId/jobName`（详情与创建响应已返回），避免为列表额外增加可推导字段；如后续需要跳转岗位详情，再按组长确认补充。
+- 岗位可见性按成员 3 提供的 `requireVisibleJob` 统一判定，未在本模块重复实现岗位状态规则。
+- 未使用第二个学生账号做「访问他人场次」的真实 HTTP 越权验证，该分支由单元测试覆盖（403）。

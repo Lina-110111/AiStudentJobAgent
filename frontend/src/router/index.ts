@@ -29,6 +29,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '学生注册', public: true }
   },
   {
+    path: '/accept-invitation',
+    name: 'accept-invitation',
+    component: () => import('@/views/auth/AcceptInvitationView.vue'),
+    meta: { title: '接受账号邀请', public: true }
+  },
+  {
     path: '/',
     component: () => import('@/layouts/AppLayout.vue'),
     meta: { requiresAuth: true },
@@ -60,6 +66,12 @@ const routes: RouteRecordRaw[] = [
         name: 'role-management',
         component: () => import('@/views/role/RoleManagementView.vue'),
         meta: { title: '角色与权限', permission: 'page.role.management' }
+      },
+      {
+        path: 'admin/dictionaries',
+        name: 'dictionary-management',
+        component: () => import('@/views/system/DictionaryManagementView.vue'),
+        meta: { title: '数据字典管理', permission: 'page.system.dictionary' }
       },
       {
         path: 'policies',

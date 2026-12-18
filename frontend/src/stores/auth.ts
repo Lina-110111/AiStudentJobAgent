@@ -7,6 +7,7 @@ import type {
   LoginPayload,
   LoginResult,
   LoginUser,
+  MenuNode,
   StudentProfile
 } from '@/types/auth'
 import { clearToken, getToken, setToken } from '@/utils/token'
@@ -17,6 +18,7 @@ interface AuthState {
   roles: string[]
   permissions: string[]
   menuPermissions: string[]
+  menus: MenuNode[]
   emailVerified: boolean
   studentProfile: StudentProfile | null
   loaded: boolean
@@ -29,6 +31,7 @@ export const useAuthStore = defineStore('auth', {
     roles: [],
     permissions: [],
     menuPermissions: [],
+    menus: [],
     emailVerified: false,
     studentProfile: null,
     loaded: false
@@ -50,6 +53,7 @@ export const useAuthStore = defineStore('auth', {
       this.roles = []
       this.permissions = []
       this.menuPermissions = []
+      this.menus = []
       this.emailVerified = false
       this.studentProfile = null
       this.loaded = false
@@ -59,6 +63,7 @@ export const useAuthStore = defineStore('auth', {
       this.roles = currentUser.roles
       this.permissions = currentUser.permissions
       this.menuPermissions = currentUser.menuPermissions
+      this.menus = currentUser.menus ?? []
       this.emailVerified = currentUser.emailVerified
       this.studentProfile = currentUser.studentProfile ?? null
       this.loaded = true
@@ -107,6 +112,7 @@ export const useAuthStore = defineStore('auth', {
       this.roles = []
       this.permissions = []
       this.menuPermissions = []
+      this.menus = []
       this.emailVerified = false
       this.studentProfile = null
       this.loaded = false

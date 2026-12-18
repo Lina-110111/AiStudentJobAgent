@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import {
   ElAlert,
   ElDescriptions,
@@ -15,7 +15,8 @@ import {
   ElTableColumn,
   ElTabs,
   ElTag,
-  ElTree
+  ElTree,
+  ElMessage
 } from 'element-plus'
 
 import { permissionsApi } from '@/api/permissions'
@@ -72,7 +73,13 @@ const roleDetail = ref<RoleDetail | null>(null)
 
 const permissionVisible = ref(false)
 const permissionLoading = ref(false)
+const permissionSaving = ref(false)
 const rolePermissions = ref<RolePermissions | null>(null)
+const permissionTreeRef = ref<{
+  setCheckedKeys: (keys: number[]) => void
+  getCheckedKeys: (leafOnly?: boolean) => unknown[]
+  getHalfCheckedKeys: () => unknown[]
+} | null>(null)
 const permissionTypes: PermissionType[] = [
   'MENU',
   'PAGE',
@@ -105,6 +112,9 @@ const canViewRolePermissions = computed(() =>
 )
 const canViewPermissionTree = computed(() =>
   authStore.hasPermission('api.permission.tree')
+)
+const canUpdatePermissions = computed(() =>
+  authStore.hasPermission('api.role.permission.update')
 )
 
 async function loadRoles() {
@@ -150,8 +160,38 @@ async function openPermissions(roleCode: string) {
   rolePermissions.value = null
   try {
     rolePermissions.value = await rolesApi.permissions(roleCode)
+    if (canUpdatePermissions.value) {
+      permissionTree.value = await permissionsApi.tree(undefined)
+      await nextTick()
+      permissionTreeRef.value?.setCheckedKeys(
+        rolePermissions.value.permissions.map((item) => item.permissionId)
+      )
+    }
   } finally {
     permissionLoading.value = false
+  }
+}
+
+async function saveRolePermissions() {
+  if (!rolePermissions.value || !permissionTreeRef.value) return
+  const ids = [
+    ...permissionTreeRef.value.getCheckedKeys(false),
+    ...permissionTreeRef.value.getHalfCheckedKeys()
+  ].map(Number)
+  permissionSaving.value = true
+  try {
+    rolePermissions.value = await rolesApi.replacePermissions(
+      rolePermissions.value.roleCode,
+      [...new Set(ids)]
+    )
+    await nextTick()
+    permissionTreeRef.value?.setCheckedKeys(
+      rolePermissions.value.permissions.map((item) => item.permissionId)
+    )
+    ElMessage.success('角色权限已保存')
+    await loadRoles()
+  } finally {
+    permissionSaving.value = false
   }
 }
 
@@ -188,12 +228,16 @@ onMounted(loadRoles)
   <div class="page-shell">
     <AppPageHeader
       title="角色与权限"
-      description="当前阶段只提供角色、角色权限和权限树的只读查询，不开放任何权限写操作。"
+      :description="canUpdatePermissions
+        ? '管理员可维护四种固定角色的菜单、页面、按钮、接口和数据权限；不能修改角色编码。'
+        : '当前账号只可查看角色、角色权限和权限树。'"
     />
     <ElAlert
-      title="只读模式"
-      description="角色新增、编辑、启停和全局权限分配在当前阶段明确关闭。"
-      type="info"
+      :title="canUpdatePermissions ? '权限维护已启用' : '只读模式'"
+      :description="canUpdatePermissions
+        ? '保存后目标角色下一次请求即使用新权限；院系管理员必须保留角色管理和权限修改能力。'
+        : '当前账号没有角色权限修改权限。'"
+      :type="canUpdatePermissions ? 'warning' : 'info'"
       :closable="false"
       show-icon
       class="role-alert"
@@ -345,7 +389,48 @@ onMounted(loadRoles)
             <code>{{ rolePermissions.roleCode }}</code>
             <span>共 {{ rolePermissions.permissions.length }} 项权限</span>
           </div>
-          <ElTabs>
+          <template v-if="canUpdatePermissions">
+            <ElAlert
+              title="勾选权限并保存"
+              description="父级菜单和页面会随子权限自动计入；取消勾选后保存即撤销对应权限。"
+              type="info"
+              :closable="false"
+              show-icon
+              class="permission-edit-tip"
+            />
+            <div class="permission-tree-panel permission-edit-tree">
+              <ElTree
+                ref="permissionTreeRef"
+                :data="permissionTree"
+                node-key="id"
+                show-checkbox
+                default-expand-all
+                :props="{ label: 'label', children: 'children' }"
+              >
+                <template #default="{ data }">
+                  <div class="tree-node">
+                    <span class="tree-node__label">{{ data.label }}</span>
+                    <code>{{ data.permissionCode }}</code>
+                    <ElTag size="small" :type="permissionTypeTag(data.permissionType)">
+                      {{ data.permissionType }}
+                    </ElTag>
+                    <ElTag v-if="data.status === 0" size="small" type="info">停用</ElTag>
+                  </div>
+                </template>
+              </ElTree>
+            </div>
+            <div class="permission-actions">
+              <AppButton @click="permissionVisible = false">取消</AppButton>
+              <AppButton
+                type="primary"
+                :loading="permissionSaving"
+                @click="saveRolePermissions"
+              >
+                保存权限
+              </AppButton>
+            </div>
+          </template>
+          <ElTabs v-else>
             <ElTabPane
               v-for="group in groupedPermissions"
               :key="group.type"
@@ -410,6 +495,22 @@ onMounted(loadRoles)
   border: 1px solid var(--app-border);
   border-radius: 10px;
   background: #fff;
+}
+
+.permission-edit-tip {
+  margin-bottom: 12px;
+}
+
+.permission-edit-tree {
+  max-height: 460px;
+  overflow: auto;
+}
+
+.permission-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
 }
 
 .tree-node {
