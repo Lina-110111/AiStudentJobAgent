@@ -4,6 +4,7 @@ import com.campus.jobagent.config.SecurityConfig;
 import com.campus.jobagent.modules.auth.security.HmacSha256Service;
 import com.campus.jobagent.modules.auth.service.TokenSessionService;
 import com.campus.jobagent.modules.user.service.PermissionTreeService;
+import com.campus.jobagent.modules.user.service.RolePermissionAdminService;
 import com.campus.jobagent.modules.user.service.RolePermissionQueryService;
 import com.campus.jobagent.modules.user.service.RolePermissionReadService;
 import com.campus.jobagent.modules.user.service.RoleQueryService;
@@ -49,6 +50,9 @@ class RolePermissionControllerSecurityTest {
     private RolePermissionReadService rolePermissionReadService;
 
     @MockitoBean
+    private RolePermissionAdminService rolePermissionAdminService;
+
+    @MockitoBean
     private PermissionTreeService permissionTreeService;
 
     @MockitoBean
@@ -73,6 +77,21 @@ class RolePermissionControllerSecurityTest {
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/permissions/tree"))
                 .andExpect(status().isUnauthorized());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/v1/roles/STUDENT/permissions")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"permissionIds\":[]}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void rolePermissionWriteRequiresUpdateAuthority() throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/v1/roles/STUDENT/permissions")
+                        .with(authentication(jwtAuthentication("api.role.permission.get")))
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"permissionIds\":[]}"))
+                .andExpect(status().isForbidden());
     }
 
     @ParameterizedTest

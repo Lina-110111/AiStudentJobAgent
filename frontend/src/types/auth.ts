@@ -57,6 +57,16 @@ export interface StudentProfile {
   jobIntention?: string | null
 }
 
+export interface MenuNode {
+  id: number
+  code: string
+  label: string
+  path?: string | null
+  permissionType: 'MENU' | 'PAGE'
+  sortNo?: number | null
+  children: MenuNode[]
+}
+
 export interface CurrentUser {
   user: LoginUser
   emailVerified: boolean
@@ -64,6 +74,7 @@ export interface CurrentUser {
   permissions: string[]
   menuPermissions: string[]
   studentProfile?: StudentProfile | null
+  menus: MenuNode[]
 }
 
 export interface LoginPayload {

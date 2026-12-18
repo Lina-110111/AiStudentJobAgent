@@ -22,6 +22,7 @@ import {
   type FormRules
 } from 'element-plus'
 
+import { dictionariesApi } from '@/api/dictionaries'
 import { usersApi } from '@/api/users'
 import AppButton from '@/components/common/AppButton.vue'
 import AppForm from '@/components/common/AppForm.vue'
@@ -34,13 +35,17 @@ import AppTable, {
 import { useAuthStore } from '@/stores/auth'
 import type {
   AdminUserUpdatePayload,
+  AdminUserCreated,
   LoginLog,
+  NonStudentUserPayload,
   OperationLog,
   PasswordResetResult,
   RoleSummary,
   UserDetail,
+  UserInvitationResult,
   UserListItem,
-  UserPageQuery
+  UserPageQuery,
+  UserScopeOptions
 } from '@/types/user'
 
 interface EditForm {
@@ -69,12 +74,12 @@ const query = reactive<UserPageQuery>({
   status: undefined
 })
 
-const roleOptions = [
+const roleOptions = ref([
   { label: '学生', value: 'STUDENT' },
   { label: '辅导员', value: 'COUNSELOR' },
   { label: '企业 HR', value: 'HR' },
   { label: '院系管理员', value: 'COLLEGE_ADMIN' }
-]
+])
 const statusOptions = {
   1: { label: '启用', type: 'success' as const },
   0: { label: '停用', type: 'danger' as const }
@@ -160,9 +165,48 @@ const canResetPassword = computed(() =>
   authStore.hasPermission('button.user.reset-password')
 )
 const canViewLogs = computed(() => authStore.hasPermission('button.user.logs'))
+const canCreateUser = computed(() => authStore.hasPermission('api.user.create'))
+const canInviteUser = computed(() => authStore.hasPermission('api.user.invite'))
+const canAssignRoles = computed(() => authStore.hasPermission('api.user.role.assign'))
+const canAssignScope = computed(() => authStore.hasPermission('api.user.data-scope.assign'))
 const editTargetIsStudent = computed(
   () => selectedUser.value?.roles.some((role) => role.roleCode === 'STUDENT') ?? false
 )
+
+const provisionVisible = ref(false)
+const provisionMode = ref<'create' | 'invite'>('create')
+const provisionSaving = ref(false)
+const provisionForm = reactive({
+  username: '',
+  realName: '',
+  phone: '',
+  email: '',
+  roleCodes: [] as string[]
+})
+const provisionResult = ref<AdminUserCreated | UserInvitationResult | null>(null)
+const provisionResultMode = ref<'create' | 'invite'>('create')
+const provisionResultVisible = ref(false)
+const createdProvision = computed(() =>
+  provisionResult.value ? provisionResult.value as AdminUserCreated : null
+)
+const invitedProvision = computed(() =>
+  provisionResult.value ? provisionResult.value as UserInvitationResult : null
+)
+
+const roleDialogVisible = ref(false)
+const roleSaving = ref(false)
+const roleTarget = ref<UserDetail | null>(null)
+const roleForm = reactive({ roleCodes: [] as string[] })
+
+const scopeDialogVisible = ref(false)
+const scopeSaving = ref(false)
+const scopeTarget = ref<UserDetail | null>(null)
+const scopeOptions = ref<UserScopeOptions>({ classes: [], colleges: [], companies: [] })
+const scopeForm = reactive({
+  managedClassIds: [] as number[],
+  managedCollegeIds: [] as number[],
+  companyIds: [] as number[]
+})
 
 async function loadPage() {
   loading.value = true
@@ -382,6 +426,141 @@ function formatIds(values: number[] | undefined): string {
   return values?.length ? values.join('、') : '无'
 }
 
+async function loadRuntimeRoleOptions() {
+  try {
+    const dictionary = await dictionariesApi.runtime('role_code')
+    if (dictionary.items.length) {
+      roleOptions.value = dictionary.items
+        .filter((item) => item.status === 1)
+        .map((item) => ({ label: item.itemLabel, value: item.itemValue }))
+    }
+  } catch {
+    // 字典接口尚未初始化时保留内置固定角色，避免用户管理页不可用。
+  }
+}
+
+function openProvision(mode: 'create' | 'invite') {
+  provisionMode.value = mode
+  Object.assign(provisionForm, {
+    username: '',
+    realName: '',
+    phone: '',
+    email: '',
+    roleCodes: []
+  })
+  provisionVisible.value = true
+}
+
+async function submitProvision() {
+  if (!provisionForm.username.trim() || !provisionForm.realName.trim()) {
+    ElMessage.warning('请填写用户名和姓名')
+    return
+  }
+  if (!provisionForm.roleCodes.length) {
+    ElMessage.warning('请至少选择一个非学生角色')
+    return
+  }
+  const payload: NonStudentUserPayload = {
+    username: provisionForm.username.trim(),
+    realName: provisionForm.realName.trim(),
+    phone: provisionForm.phone.trim() || undefined,
+    email: provisionForm.email.trim() || undefined,
+    roleCodes: [...provisionForm.roleCodes]
+  }
+  provisionSaving.value = true
+  try {
+    provisionResult.value = provisionMode.value === 'create'
+      ? await usersApi.create(payload)
+      : await usersApi.invite(payload)
+    provisionResultMode.value = provisionMode.value
+    provisionVisible.value = false
+    provisionResultVisible.value = true
+    await loadPage()
+  } finally {
+    provisionSaving.value = false
+  }
+}
+
+async function copyProvisionSecret() {
+  if (!provisionResult.value) return
+  const value = provisionResultMode.value === 'create'
+    ? (provisionResult.value as AdminUserCreated).temporaryPassword
+    : (provisionResult.value as UserInvitationResult).invitationToken
+  try {
+    await navigator.clipboard.writeText(value)
+    ElMessage.success('凭据已复制')
+  } catch {
+    ElMessage.warning('浏览器未允许自动复制，请手动选择复制')
+  }
+}
+
+function invitationLink(token: string): string {
+  return `${window.location.origin}/accept-invitation?token=${encodeURIComponent(token)}`
+}
+
+async function openRoleDialog(userId: number) {
+  roleTarget.value = await usersApi.detail(userId)
+  roleForm.roleCodes = roleTarget.value.roles.map((role) => role.roleCode)
+  roleDialogVisible.value = true
+}
+
+async function saveRoles() {
+  if (!roleTarget.value) return
+  if (!roleForm.roleCodes.length) {
+    ElMessage.warning('至少保留一个角色')
+    return
+  }
+  roleSaving.value = true
+  try {
+    const updated = await usersApi.assignRoles(roleTarget.value.userId, roleForm.roleCodes)
+    roleTarget.value = updated
+    roleDialogVisible.value = false
+    ElMessage.success('用户角色已更新')
+    await loadPage()
+  } finally {
+    roleSaving.value = false
+  }
+}
+
+async function ensureScopeOptions() {
+  if (!scopeOptions.value.classes.length
+      && !scopeOptions.value.colleges.length
+      && !scopeOptions.value.companies.length) {
+    scopeOptions.value = await usersApi.scopeOptions()
+  }
+}
+
+async function openScopeDialog(userId: number) {
+  await ensureScopeOptions()
+  scopeTarget.value = await usersApi.detail(userId)
+  scopeForm.managedClassIds = [...scopeTarget.value.dataScope.managedClassIds]
+  scopeForm.managedCollegeIds = [...scopeTarget.value.dataScope.managedCollegeIds]
+  scopeForm.companyIds = [...scopeTarget.value.dataScope.companyIds]
+  scopeDialogVisible.value = true
+}
+
+function targetHasRole(roleCode: string): boolean {
+  return scopeTarget.value?.roles.some((role) => role.roleCode === roleCode) ?? false
+}
+
+async function saveScope() {
+  if (!scopeTarget.value) return
+  scopeSaving.value = true
+  try {
+    const updated = await usersApi.updateDataScope(scopeTarget.value.userId, {
+      managedClassIds: scopeForm.managedClassIds,
+      managedCollegeIds: scopeForm.managedCollegeIds,
+      companyIds: scopeForm.companyIds
+    })
+    scopeTarget.value = updated
+    scopeDialogVisible.value = false
+    ElMessage.success('用户数据范围已更新')
+    await loadPage()
+  } finally {
+    scopeSaving.value = false
+  }
+}
+
 function emptyEditForm(): EditForm {
   return {
     realName: '',
@@ -395,15 +574,35 @@ function emptyEditForm(): EditForm {
   }
 }
 
-onMounted(loadPage)
+onMounted(() => {
+  void Promise.all([loadPage(), loadRuntimeRoleOptions()])
+})
 </script>
 
 <template>
   <div class="page-shell">
     <AppPageHeader
       title="用户管理"
-      description="管理员和辅导员仅能查看服务端授权范围内的用户；写操作会再次由后端鉴权。"
-    />
+      description="管理员可创建和邀请非学生账号、分配角色及数据范围；全部写操作由后端再次鉴权。"
+    >
+      <template #actions>
+        <AppButton
+          v-if="canCreateUser"
+          type="primary"
+          @click="openProvision('create')"
+        >
+          创建非学生用户
+        </AppButton>
+        <AppButton
+          v-if="canInviteUser"
+          type="success"
+          plain
+          @click="openProvision('invite')"
+        >
+          邀请非学生用户
+        </AppButton>
+      </template>
+    </AppPageHeader>
 
     <AppSearch :loading="loading" @search="loadPage" @reset="resetQuery">
       <ElFormItem label="用户名">
@@ -473,6 +672,22 @@ onMounted(loadPage)
             @click="openEdit(Number(row.userId))"
           >
             编辑
+          </AppButton>
+          <AppButton
+            v-if="canAssignRoles"
+            text
+            type="primary"
+            @click="openRoleDialog(Number(row.userId))"
+          >
+            角色
+          </AppButton>
+          <AppButton
+            v-if="canAssignScope"
+            text
+            type="primary"
+            @click="openScopeDialog(Number(row.userId))"
+          >
+            范围
           </AppButton>
           <AppButton
             v-if="canChangeStatus"
@@ -670,6 +885,178 @@ onMounted(loadPage)
       </template>
     </ElDialog>
 
+    <ElDialog
+      v-model="provisionVisible"
+      :title="provisionMode === 'create' ? '创建非学生用户' : '邀请非学生用户'"
+      width="620px"
+      :close-on-click-modal="false"
+    >
+      <ElAlert
+        :title="provisionMode === 'create' ? '直接启用账号' : '邀请后由用户设置密码'"
+        :description="provisionMode === 'create'
+          ? '保存后生成一次性临时密码，用户首次登录必须修改。'
+          : '保存后生成 72 小时有效的邀请令牌，用户接受邀请后账号才启用。'"
+        type="info"
+        :closable="false"
+        show-icon
+        class="dialog-hint"
+      />
+      <el-form label-position="top">
+        <div class="dialog-grid">
+          <ElFormItem label="用户名" required>
+            <ElInput v-model="provisionForm.username" maxlength="50" placeholder="4-50 位字母、数字或下划线" />
+          </ElFormItem>
+          <ElFormItem label="姓名" required>
+            <ElInput v-model="provisionForm.realName" maxlength="50" />
+          </ElFormItem>
+          <ElFormItem label="手机号">
+            <ElInput v-model="provisionForm.phone" maxlength="20" />
+          </ElFormItem>
+          <ElFormItem label="邮箱">
+            <ElInput v-model="provisionForm.email" maxlength="100" />
+          </ElFormItem>
+        </div>
+        <ElFormItem label="角色" required>
+          <ElSelect v-model="provisionForm.roleCodes" multiple style="width: 100%">
+            <ElOption
+              v-for="role in roleOptions.filter((item) => item.value !== 'STUDENT')"
+              :key="role.value"
+              :label="role.label"
+              :value="role.value"
+            />
+          </ElSelect>
+        </ElFormItem>
+      </el-form>
+      <div class="dialog-actions">
+        <AppButton @click="provisionVisible = false">取消</AppButton>
+        <AppButton type="primary" :loading="provisionSaving" @click="submitProvision">
+          {{ provisionMode === 'create' ? '创建账号' : '生成邀请' }}
+        </AppButton>
+      </div>
+    </ElDialog>
+
+    <ElDialog
+      v-model="provisionResultVisible"
+      :title="provisionResultMode === 'create' ? '账号创建成功' : '邀请创建成功'"
+      width="620px"
+      :close-on-click-modal="false"
+    >
+      <ElAlert
+        title="敏感凭据仅显示一次"
+        description="请通过安全方式交给用户，关闭窗口后不能再次查看。"
+        type="warning"
+        :closable="false"
+        show-icon
+      />
+      <template v-if="provisionResult">
+        <p class="dialog-hint">
+          用户名：{{ provisionResult.username }}；角色：{{ provisionResult.roleCodes.join('、') }}
+        </p>
+        <template v-if="provisionResultMode === 'create'">
+          <p class="dialog-hint">临时密码：</p>
+          <ElInput
+            :model-value="createdProvision?.temporaryPassword ?? ''"
+            readonly
+          />
+        </template>
+        <template v-else>
+          <p class="dialog-hint">邀请令牌（有效期至 {{ invitedProvision?.expiresAt }}）：</p>
+          <ElInput
+            :model-value="invitedProvision?.invitationToken ?? ''"
+            type="textarea"
+            :rows="3"
+            readonly
+          />
+          <p class="dialog-hint">
+            接受地址：{{ invitationLink(invitedProvision?.invitationToken ?? '') }}
+          </p>
+        </template>
+        <div class="dialog-actions result-actions">
+          <AppButton type="primary" @click="copyProvisionSecret">复制凭据</AppButton>
+          <AppButton @click="provisionResultVisible = false">我已记录</AppButton>
+        </div>
+      </template>
+    </ElDialog>
+
+    <ElDialog
+      v-model="roleDialogVisible"
+      :title="`分配用户角色 - ${roleTarget?.realName || roleTarget?.username || ''}`"
+      width="520px"
+    >
+      <ElAlert
+        title="固定四种角色"
+        description="不能新建第五种角色；至少保留一个角色，且不能修改自己的角色。"
+        type="info"
+        :closable="false"
+        show-icon
+      />
+      <ElFormItem label="角色" class="dialog-field">
+        <ElSelect v-model="roleForm.roleCodes" multiple style="width: 100%">
+          <ElOption
+            v-for="role in roleOptions"
+            :key="role.value"
+            :label="role.label"
+            :value="role.value"
+          />
+        </ElSelect>
+      </ElFormItem>
+      <div class="dialog-actions">
+        <AppButton @click="roleDialogVisible = false">取消</AppButton>
+        <AppButton type="primary" :loading="roleSaving" @click="saveRoles">保存角色</AppButton>
+      </div>
+    </ElDialog>
+
+    <ElDialog
+      v-model="scopeDialogVisible"
+      :title="`设置数据范围 - ${scopeTarget?.realName || scopeTarget?.username || ''}`"
+      width="680px"
+    >
+      <ElAlert
+        title="数据范围由角色决定"
+        description="辅导员配置管理班级，HR 配置所属企业，院系管理员配置授权院系；学生只允许访问本人。"
+        type="info"
+        :closable="false"
+        show-icon
+      />
+      <ElFormItem label="管理班级（辅导员）" class="dialog-field">
+        <ElSelect
+          v-model="scopeForm.managedClassIds"
+          multiple
+          filterable
+          :disabled="!targetHasRole('COUNSELOR')"
+          style="width: 100%"
+        >
+          <ElOption v-for="item in scopeOptions.classes" :key="item.id" :label="item.name" :value="item.id" />
+        </ElSelect>
+      </ElFormItem>
+      <ElFormItem label="授权院系（院系管理员）" class="dialog-field">
+        <ElSelect
+          v-model="scopeForm.managedCollegeIds"
+          multiple
+          filterable
+          :disabled="!targetHasRole('COLLEGE_ADMIN')"
+          style="width: 100%"
+        >
+          <ElOption v-for="item in scopeOptions.colleges" :key="item.id" :label="item.name" :value="item.id" />
+        </ElSelect>
+      </ElFormItem>
+      <ElFormItem label="所属企业（企业 HR）" class="dialog-field">
+        <ElSelect
+          v-model="scopeForm.companyIds"
+          multiple
+          filterable
+          :disabled="!targetHasRole('HR')"
+          style="width: 100%"
+        >
+          <ElOption v-for="item in scopeOptions.companies" :key="item.id" :label="item.name" :value="item.id" />
+        </ElSelect>
+      </ElFormItem>
+      <div class="dialog-actions">
+        <AppButton @click="scopeDialogVisible = false">取消</AppButton>
+        <AppButton type="primary" :loading="scopeSaving" @click="saveScope">保存范围</AppButton>
+      </div>
+    </ElDialog>
+
     <ElDrawer v-model="logVisible" title="用户安全记录" size="760px">
       <p class="drawer-description">
         用户：{{ logUser?.realName || logUser?.username }}
@@ -740,6 +1127,14 @@ onMounted(loadPage)
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.result-actions {
+  margin-top: 16px;
+}
+
+.dialog-field {
+  margin-top: 18px;
 }
 
 .temp-password {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, type Component } from 'vue'
 import { Expand, Fold } from '@element-plus/icons-vue'
-import { ElIcon, ElMenu, ElMenuItem } from 'element-plus'
+import { ElIcon, ElMenu, ElMenuItem, ElSubMenu } from 'element-plus'
 
 import AppButton from '@/components/common/AppButton.vue'
 
@@ -10,6 +10,7 @@ export interface AppMenuItem {
   label: string
   icon?: Component
   roles?: string[]
+  children?: AppMenuItem[]
 }
 
 const props = withDefaults(
@@ -58,10 +59,26 @@ const visibleMenus = computed(() =>
       active-text-color="#ffffff"
       @select="(index: string) => emit('navigate', index)"
     >
-      <el-menu-item v-for="item in visibleMenus" :key="item.index" :index="item.index">
-        <el-icon v-if="item.icon"><component :is="item.icon" /></el-icon>
-        <template #title>{{ item.label }}</template>
-      </el-menu-item>
+      <template v-for="item in visibleMenus" :key="item.index">
+        <el-sub-menu v-if="item.children?.length" :index="item.index">
+          <template #title>
+            <el-icon v-if="item.icon"><component :is="item.icon" /></el-icon>
+            <span>{{ item.label }}</span>
+          </template>
+          <el-menu-item
+            v-for="child in item.children"
+            :key="child.index"
+            :index="child.index"
+          >
+            <el-icon v-if="child.icon"><component :is="child.icon" /></el-icon>
+            <template #title>{{ child.label }}</template>
+          </el-menu-item>
+        </el-sub-menu>
+        <el-menu-item v-else :index="item.index">
+          <el-icon v-if="item.icon"><component :is="item.icon" /></el-icon>
+          <template #title>{{ item.label }}</template>
+        </el-menu-item>
+      </template>
     </el-menu>
 
     <div class="app-sidebar__footer">

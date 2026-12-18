@@ -61,6 +61,7 @@ public class RolePermissionQueryServiceImpl implements RolePermissionQueryServic
         }
         return permissionMapper.selectEnabledByUserId(userId).stream()
                 .map(permission -> new PermissionView(
+                        permission.getId(),
                         permission.getPermissionCode(),
                         permission.getPermissionName(),
                         permission.getPermissionType(),

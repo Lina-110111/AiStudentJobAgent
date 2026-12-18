@@ -122,6 +122,21 @@ public interface SysUserMapper extends BaseMapper<SysUser> {
 
     @Update("""
             UPDATE sys_user
+            SET password_hash = #{passwordHash},
+                password_updated_at = #{passwordUpdatedAt},
+                must_change_password = 0,
+                status = 1
+            WHERE id = #{userId}
+              AND status = 0
+              AND deleted = 0
+            """)
+    int activateInvitedUser(
+            @Param("userId") Long userId,
+            @Param("passwordHash") String passwordHash,
+            @Param("passwordUpdatedAt") LocalDateTime passwordUpdatedAt);
+
+    @Update("""
+            UPDATE sys_user
             SET real_name = #{realName},
                 phone = #{phone}
             WHERE id = #{userId}
@@ -167,4 +182,12 @@ public interface SysUserMapper extends BaseMapper<SysUser> {
               AND user_row.deleted = 0
             """)
     int countActiveUsersWithRole(@Param("roleCode") String roleCode);
+
+    @Select("""
+            SELECT id
+            FROM sys_user
+            WHERE deleted = 0
+            ORDER BY id
+            """)
+    List<Long> selectAllNonDeletedIds();
 }
