@@ -12,6 +12,8 @@ public class InterviewSession extends BaseEntity {
 
     private Long userId;
 
+    private Long jobId;
+
     private InterviewSceneType sceneType;
 
     private String position;
@@ -30,6 +32,14 @@ public class InterviewSession extends BaseEntity {
 
     public void setUserId(Long userId) {
         this.userId = userId;
+    }
+
+    public Long getJobId() {
+        return jobId;
+    }
+
+    public void setJobId(Long jobId) {
+        this.jobId = jobId;
     }
 
     public InterviewSceneType getSceneType() {

@@ -8,6 +8,8 @@ import java.time.LocalDateTime;
 public record SessionView(
         Long id,
         String sceneType,
+        Long jobId,
+        String jobName,
         String position,
         String status,
         Integer questionCount,

@@ -7,6 +7,8 @@ export type EvaluationSourceType = 'AI' | 'RULE' | 'HYBRID'
 export interface InterviewSession {
   id: number
   sceneType: InterviewSceneType
+  jobId: number | null
+  jobName: string | null
   position: string | null
   status: InterviewStatus
   questionCount: number
@@ -90,6 +92,7 @@ export interface CreateInterviewPayload {
   sceneType: InterviewSceneType
   position: string | null
   questionCount: number
+  jobId: number | null
 }
 
 export interface InterviewQueryParams {
