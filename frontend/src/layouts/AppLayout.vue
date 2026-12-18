@@ -20,119 +20,45 @@ import { ElContainer, ElMain } from 'element-plus'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import AppSidebar, { type AppMenuItem } from '@/components/layout/AppSidebar.vue'
 import { useAuthStore } from '@/stores/auth'
+import type { MenuNode } from '@/types/auth'
 
 const router = useRouter()
 const authStore = useAuthStore()
 const collapsed = ref(false)
 
-interface PermissionMenuItem extends AppMenuItem {
-  permission: string
+const menuIcons: Record<string, typeof HomeFilled> = {
+  'menu.home': HomeFilled,
+  'menu.job': Document,
+  'menu.resume': Memo,
+  'menu.internship': Suitcase,
+  'menu.interview': ChatDotRound,
+  'menu.policy': Document,
+  'menu.dashboard': DataLine,
+  'menu.auth': Lock,
+  'menu.system': Setting
 }
 
-const menuCandidates: PermissionMenuItem[] = [
-  {
-    index: '/',
-    label: '项目概览',
-    icon: HomeFilled,
-    permission: 'page.home'
-  },
-  {
-    index: '/jobs',
-    label: '岗位广场',
-    icon: Document,
-    permission: 'page.job.list'
-  },
-  {
-    index: '/jobs/manage',
-    label: '岗位管理',
-    icon: Setting,
-    permission: 'page.job.management'
-  },
-  {
-    index: '/jobs/applications',
-    label: '岗位申请',
-    icon: UserFilled,
-    permission: 'page.job.applications'
-  },
-  {
-    index: '/resumes',
-    label: '我的简历',
-    icon: Memo,
-    permission: 'page.resume.list'
-  },
-  {
-    index: '/internship/my',
-    label: '我的实习',
-    icon: Suitcase,
-    permission: 'page.internship.my'
-  },
-  {
-    index: '/internship/approval',
-    label: '实习审批',
-    icon: Tickets,
-    permission: 'page.internship.approval'
-  },
-  {
-    index: '/internship/logs',
-    label: '实习日志',
-    icon: Notebook,
-    permission: 'page.internship.log'
-  },
-  {
-    index: '/internship/evaluation',
-    label: '三方评价',
-    icon: Star,
-    permission: 'page.internship.evaluation'
-  },
-  {
-    index: '/interview/create',
-    label: '新建面试训练',
-    icon: ChatDotRound,
-    permission: 'page.interview.create'
-  },
-  {
-    index: '/interview/history',
-    label: '面试历史记录',
-    icon: Notebook,
-    permission: 'page.interview.history'
-  },
-  {
-    index: '/admin/users',
-    label: '用户管理',
-    icon: UserFilled,
-    permission: 'page.user.management'
-  },
-  {
-    index: '/admin/roles',
-    label: '角色与权限',
-    icon: Lock,
-    permission: 'page.role.management'
-  },
-  {
-    index: '/policies',
-    label: '就业政策中心',
-    icon: Document,
-    permission: 'page.policy.list'
-  },
-  {
-    index: '/policies/qa',
-    label: '政策智能问答',
-    icon: ChatDotRound,
-    permission: 'page.policy.qa'
-  },
-  {
-    index: '/policies/manage',
-    label: '政策知识库管理',
-    icon: Setting,
-    permission: 'page.policy.management'
-  },
-  {
-    index: '/dashboard/employment',
-    label: '就业数据看板',
-    icon: DataLine,
-    permission: 'page.dashboard.employment'
-  }
-]
+const pageIcons: Record<string, typeof HomeFilled> = {
+  'page.home': HomeFilled,
+  'page.job.list': Document,
+  'page.job.management': Setting,
+  'page.job.applications': UserFilled,
+  'page.resume.list': Memo,
+  'page.internship.my': Suitcase,
+  'page.internship.approval': Tickets,
+  'page.internship.log': Notebook,
+  'page.internship.evaluation': Star,
+  'page.interview.create': ChatDotRound,
+  'page.interview.history': Notebook,
+  'page.user.management': UserFilled,
+  'page.user.profile': UserFilled,
+  'page.role.management': Lock,
+  'page.system.dictionary': Setting,
+  'page.policy.list': Document,
+  'page.policy.qa': ChatDotRound,
+  'page.policy.management': Setting,
+  'page.dashboard.employment': DataLine
+}
 
 const userRoleLabel = computed(() => {
   const labels: Record<string, string> = {
@@ -144,11 +70,28 @@ const userRoleLabel = computed(() => {
   return authStore.roles.map((role) => labels[role] ?? role).join(' / ') || '未登录'
 })
 
-const menus = computed<AppMenuItem[]>(() =>
-  menuCandidates
-    .filter((item) => authStore.hasPermission(item.permission))
-    .map(({ permission: _permission, ...item }) => item)
-)
+function toMenuItem(node: MenuNode): AppMenuItem {
+  const icon = pageIcons[node.code] ?? menuIcons[node.code]
+  const children = node.children
+    .filter((child) => Boolean(child.path))
+    .map((child) => ({
+      index: child.path ?? '',
+      label: child.label,
+      icon: pageIcons[child.code]
+    }))
+  if (node.permissionType === 'MENU' && children.length === 1
+      && (!node.path || children[0].index === node.path)) {
+    return children[0]
+  }
+  return {
+    index: children.length > 1 ? `group:${node.code}` : node.path || node.code,
+    label: node.label,
+    icon,
+    children
+  }
+}
+
+const menus = computed<AppMenuItem[]>(() => authStore.menus.map(toMenuItem))
 
 function navigate(index: string) {
   if (index !== router.currentRoute.value.path) {
@@ -181,7 +124,7 @@ async function handleLogout() {
     />
     <el-container class="app-layout__body">
       <AppHeader
-        :user-name="authStore.user?.realName || authStore.user?.username || '基础工程访客'"
+        :user-name="authStore.user?.realName || authStore.user?.username || '用户'"
         :role-name="userRoleLabel"
         @profile="openProfile"
         @logout="handleLogout"

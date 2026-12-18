@@ -53,9 +53,9 @@ class CurrentUserServiceImplTest {
         when(rolePermissionQueryService.findPermissionsByUserId(1L))
                 .thenReturn(List.of(
                         new PermissionView(
-                                "menu.home", "首页菜单", "MENU", "/", null, 10),
+                                1L, "menu.home", "首页", "MENU", "/", null, 10),
                         new PermissionView(
-                                "page.home", "首页", "PAGE", "/", 1L, 10),
+                                2L, "page.home", "首页", "PAGE", "/", 1L, 10),
                         new PermissionView(
                                 "api.user.profile.get",
                                 "查询本人档案",
@@ -78,6 +78,9 @@ class CurrentUserServiceImplTest {
                 List.of("menu.home", "page.home", "api.user.profile.get"),
                 result.permissions());
         assertEquals(List.of("menu.home"), result.menuPermissions());
+        assertEquals(1, result.menus().size());
+        assertEquals("menu.home", result.menus().get(0).code());
+        assertEquals("page.home", result.menus().get(0).children().get(0).code());
         assertNotNull(result.studentProfile());
         assertEquals("20240001", result.studentProfile().studentNo());
         assertFalse(result.toString().contains("passwordHash"));
