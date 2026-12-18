@@ -1,0 +1,126 @@
+name: ai-student-job-agent
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    environment:
+      TZ: Asia/Shanghai
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-ai_student_job_agent}
+      MYSQL_USER: ${MYSQL_USER:-jobagent}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在未提交的 .env 中设置 MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在未提交的 .env 中设置 MYSQL_ROOT_PASSWORD}
+    ports:
+      - "${MYSQL_HOST_PORT:-3307}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./deploy/sql/01-create-database.sql:/docker-entrypoint-initdb.d/01-create-database.sql:ro
+      - ./deploy/sql/02-create-tables.sql:/docker-entrypoint-initdb.d/02-create-tables.sql:ro
+      - ./deploy/sql/03-init-basic-data.sql:/docker-entrypoint-initdb.d/03-init-basic-data.sql:ro
+      - ./deploy/sql/04-auth-rbac.sql:/docker-entrypoint-initdb.d/04-auth-rbac.sql:ro
+      - ./deploy/sql/05-user-management-permissions.sql:/docker-entrypoint-initdb.d/05-user-management-permissions.sql:ro
+      - ./deploy/sql/06-policy-dashboard.sql:/docker-entrypoint-initdb.d/06-policy-dashboard.sql:ro
+      - ./deploy/sql/07-policy-dashboard-permissions.sql:/docker-entrypoint-initdb.d/07-policy-dashboard-permissions.sql:ro
+      - ./deploy/sql/08-job-matching.sql:/docker-entrypoint-initdb.d/08-job-matching.sql:ro
+      - ./deploy/sql/09-job-matching-permissions.sql:/docker-entrypoint-initdb.d/09-job-matching-permissions.sql:ro
+      - ./deploy/sql/10-internship.sql:/docker-entrypoint-initdb.d/10-internship.sql:ro
+      - ./deploy/sql/11-internship-permissions.sql:/docker-entrypoint-initdb.d/11-internship-permissions.sql:ro
+      - ./deploy/sql/13-interview.sql:/docker-entrypoint-initdb.d/13-interview.sql:ro
+      - ./deploy/sql/14-interview-permissions.sql:/docker-entrypoint-initdb.d/14-interview-permissions.sql:ro
+      - ./deploy/sql/15-resume.sql:/docker-entrypoint-initdb.d/15-resume.sql:ro
+      - ./deploy/sql/16-resume-permissions.sql:/docker-entrypoint-initdb.d/16-resume-permissions.sql:ro
+      - ./deploy/sql/18-dashboard-personal-permission.sql:/docker-entrypoint-initdb.d/18-dashboard-personal-permission.sql:ro
+      - ./deploy/sql/20-internship-company-job.sql:/docker-entrypoint-initdb.d/20-internship-company-job.sql:ro
+      - ./deploy/sql/21-cross-module-relations.sql:/docker-entrypoint-initdb.d/21-cross-module-relations.sql:ro
+      - ./deploy/sql/22-interview-job.sql:/docker-entrypoint-initdb.d/22-interview-job.sql:ro
+      - ./deploy/sql/23-rbac-admin-menu-dictionary.sql:/docker-entrypoint-initdb.d/23-rbac-admin-menu-dictionary.sql:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysqladmin ping -h 127.0.0.1 --silent
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks:
+      - jobagent_net
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: ai-student-job-agent-backend:local
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      SERVER_PORT: 8080
+      DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-ai_student_job_agent}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+      DB_USERNAME: ${MYSQL_USER:-jobagent}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?请在未提交的 .env 中设置 MYSQL_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?请在未提交的 .env 中设置 JWT_SECRET}
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-720}
+      JWT_ISSUER: ${JWT_ISSUER:-ai-student-job-agent}
+      APP_SECURITY_HMAC_SECRET: ${APP_SECURITY_HMAC_SECRET:?请在未提交的 .env 中设置 APP_SECURITY_HMAC_SECRET}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8088}
+      SPRING_MAIL_USERNAME: ${SPRING_MAIL_USERNAME:-}
+      SPRING_MAIL_PASSWORD: ${SPRING_MAIL_PASSWORD:-}
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.deepseek.com}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-deepseek-chat}
+      AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-20}
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+      APP_UPLOAD_RESUME_DIR: /app/uploads/resume
+      LOGGING_FILE_NAME: /app/logs/backend.log
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=75.0}
+    expose:
+      - "8080"
+    volumes:
+      - resume_uploads:/app/uploads/resume
+      - backend_logs:/app/logs
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - curl -fsS http://127.0.0.1:8080/api/v1/health >/dev/null
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - jobagent_net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: ai-student-job-agent-frontend:local
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_HOST_PORT:-8088}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - wget -q -O /dev/null http://127.0.0.1/healthz
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - jobagent_net
+
+volumes:
+  mysql_data:
+  resume_uploads:
+  backend_logs:
+
+networks:
+  jobagent_net:
+    driver: bridge

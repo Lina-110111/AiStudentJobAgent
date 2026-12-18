@@ -1,0 +1,11 @@
+.git
+.gitignore
+.idea
+*.iml
+.env
+.env.*
+target
+logs
+uploads
+src/test
+*.log
