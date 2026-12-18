@@ -1,0 +1,12 @@
+.git
+.gitignore
+.idea
+*.iml
+.env
+.env.*
+node_modules
+dist
+e2e
+playwright-report
+test-results
+*.log
