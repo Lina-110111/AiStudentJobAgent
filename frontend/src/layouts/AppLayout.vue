@@ -68,7 +68,10 @@ const pageIcons: Record<string, typeof HomeFilled> = {
   'page.policy.management': Setting,
   'page.search': Search,
   'page.notification.center': Bell,
-  'page.dashboard.employment': DataLine
+  'page.dashboard.employment': DataLine,
+  'page.dashboard.personal': UserFilled,
+  'page.dashboard.screen': DataLine,
+  'page.job.recommend': Star
 }
 
 const userRoleLabel = computed(() => {

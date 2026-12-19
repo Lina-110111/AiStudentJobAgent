@@ -68,3 +68,71 @@
 
 1. `24-search-permissions.sql`：新增全文检索模块权限——菜单 `menu.search`（`/search`，排序 35）、页面 `page.search`，以及接口 `api.search.jobs`、`api.search.policies`、`api.search.index.status`、`api.search.index.rebuild`；学生、辅导员、HR、院系管理员拥有菜单/页面/检索/状态只读权限，`api.search.index.rebuild` 仅授予院系管理员。脚本通过子查询解析角色与父菜单 ID（不硬编码 ID），并使用唯一键 + `ON DUPLICATE KEY UPDATE` 保证可重复执行。
 2. 该脚本为核心自动执行脚本，已加入 `docker-compose.yml` 的 MySQL 初始化挂载列表。执行后相关用户重新登录以加载“全文检索”菜单。
+
+## 实时通信与消息队列脚本（成员5）
+
+1. `25-realtime-notification.sql`：新增 `notification_message`、`notification_outbox`、`notification_consume_log` 三张表，以及 `menu.notification`、`page.notification.center`、`api.notification.use`、`api.notification.ops` 权限；通知使用 Kafka + WebSocket，消费幂等由 `notification_consume_log` 保证。
+2. 权限段已对齐当前 `sys_permission` 表结构（见下文“集成修正说明”），并加入 `docker-compose.yml` 首次初始化列表；该兼容修改已随成员6 第三阶段 PR 提交，仍请模块负责人复核后续权限种子演进。
+
+## 实时分析与推荐模块脚本（成员6，第三阶段）
+
+1. `27-behavior-recommend.sql`：新增 `user_behavior_event`（行为事件，`(user_id,event_id)` 唯一键幂等）、`user_interest_feature`（实时兴趣特征）、`job_recommendation`（推荐批次快照与理由）、`behavior_consume_log`（Kafka/本地降级特征计算幂等表，以 `event_id` 为主键）四张表；不修改任何已有表结构。
+2. `28-behavior-permissions.sql`：按当前 `sys_permission` 真实列结构（`permission_code/permission_name/permission_type/resource_path/http_method/parent_id/sort_no/...`）新增 3 个页面权限（我的就业数据、实时数据大屏、智能岗位推荐）与 5 个 API 权限（含 `api.dashboard.wsTicket` 大屏 WebSocket 票据），并补授学生 `menu.dashboard` 菜单；学生/辅导员/院系管理员/HR 按职责授权，可重复执行。
+3. `29-behavior-demo.sql`：写入明确标注 `is_demo=1` 的行为种子事件（约 490 条，覆盖近 24 小时与最近 30 分钟）与推荐曝光批次，并按与后端一致的权重重建演示账号的兴趣特征；用户 ID 按 `student_demo/counselor_demo/admin_demo` 用户名查询，不依赖固定自增值；重跑只删除 `is_demo=1` 与 `batch_no LIKE 'demo-rec-%'` 的种子行，不影响真实采集事件。
+
+执行顺序：`27` → `28` →（需要演示数据时，先执行 `17`、`19`）`29`，执行后相关账号重新登录加载菜单。大屏接口 `GET /api/v1/dashboard/realtime/snapshot` 仅对辅导员、院系管理员开放，数据范围由 `DataScopeService` 强制；无数据时返回 0 与空数组，不回退全校演示数据。
+
+## Docker Compose 初始化顺序（方案 B：答辩演示优先）
+
+`docker-compose.yml` 默认初始化表结构、基础数据、权限、四角色账号、数据范围与实习演示数据；`29` 大屏行为种子数据仅由可选 override 加载。容器内文件名按字典序执行，因此通过**挂载目标文件名**固定真实依赖顺序，而不是只看源文件编号。
+
+| 顺序 | 容器内目标文件 | 源文件 | 实际依赖 |
+|---:|---|---|---|
+| 1 | `01-create-database.sql` | 01 | 创建数据库 |
+| 2 | `02-create-tables.sql` | 02 | 全部核心表与 `sys_permission` 权威结构 |
+| 3 | `03-init-basic-data.sql` | 03 | 院系/班级/演示企业等基础数据（演示范围脚本使用固定 ID 1） |
+| 4 | `04-auth-rbac.sql` | 04 | 角色等 RBAC 基础数据 |
+| 5 | `05-user-management-permissions.sql` | 05 | 用户与权限管理菜单/权限 |
+| 6 | `05z-demo-accounts.sql` | **17** | 仅依赖 04 角色；必须早于 08 的岗位种子守卫 |
+| 7–8 | `06`、`07` | 06、07 | 政策/看板业务结构与权限 |
+| 9 | `08-job-matching.sql` | 08 | 依赖 03 的 `DEMO_COMPANY` 与至少一个 `sys_user`（17 已提前） |
+| 10–12 | `09`、`10`、`11` | 09、10、11 | 岗位权限、实习表/审批流定义与实习权限 |
+| 13–16 | `13`–`16` | 13–16 | AI 面试、简历表与各自权限 |
+| 17 | `18-dashboard-personal-permission.sql` | 18 | 个人看板权限；已补 `USE` |
+| 18 | `19-demo-scope-data.sql` | **19** | 依赖 17 账号、03 的院系/班级/企业 ID、学生档案表；已补 `USE` |
+| 19–22 | `20`–`23` | 20–23 | 实习企业/岗位字段、跨模块关系（依赖 08/15 表）、面试岗位字段、RBAC/菜单/字典 |
+| 23 | `24-search-permissions.sql` | 24 | 检索权限；已对齐 `sys_permission` 现有列结构 |
+| 24 | `25-realtime-notification.sql` | 25 | 通知三表与权限；权限段已做同样列名对齐 |
+| 25 | `26-file-upload.sql` | 26 | `file_record`，文件模块运行依赖 |
+| 26–27 | `27`、`28` | 27、28 | 行为/特征/推荐/幂等表与大屏/推荐/采集权限 |
+| 28（可选） | `29-behavior-demo.sql` | **29** | 依赖 17 账号、19 范围、08 岗位、27 表；仅 demo override |
+| 29 | `30-internship-demo.sql` | **12** | 依赖 19 的学生档案/带班关系、10 的流程定义；放在 20–23 表结构变更后 |
+
+启动方式：
+
+```bash
+# 默认：四角色账号 + 数据范围 + 实习演示数据（不含 29 行为种子）
+docker compose up -d
+
+# 追加：29 大屏行为演示数据
+docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d
+```
+
+注意：
+
+- `17` 在 compose 中挂载为 `05z-demo-accounts.sql`；`12` 挂载为 `30-internship-demo.sql`；`19` 保持 `19-demo-scope-data.sql`，位于 17/18 之后、20 之前。源文件名不变，手工执行也应按上述依赖顺序。
+- `29` 不进入默认初始化；`docker-compose.demo.yml` 现在只负责追加 `29`。
+- MySQL 官方镜像只在**数据卷为空的首次初始化**执行 `/docker-entrypoint-initdb.d`；已有 `mysql_data` 卷不会重跑。演示机应使用新数据卷；若宿主机端口冲突，在根目录未提交的 `.env` 设置 `MYSQL_HOST_PORT=3308`（仓库默认仍为 3307）。
+- Compose 读取根目录 `.env`（不会自动读取本地 `.env.local`）；至少需要设置 `MYSQL_PASSWORD`、`MYSQL_ROOT_PASSWORD`、`JWT_SECRET`、`APP_SECURITY_HMAC_SECRET`。compose 会把 `MYSQL_USER/MYSQL_PASSWORD` 映射为后端容器的 `DB_USERNAME/DB_PASSWORD`。
+- 手工在全新空库执行时，也应在 `05` 后先执行 `17`，再继续 `06` 及后续脚本；或按原编号执行完 `17/19` 后**重跑一次幂等的 `08`** 补入岗位，再执行 `12`（必须在 19 后）与 `29`。
+
+## 集成修正说明（24/25 权限脚本列名对齐）
+
+`24-search-permissions.sql`（原提交人 wenya1234，`6abbbb7`）与 `25-realtime-notification.sql`（原提交人 mengyaowang193，`641e88b`）原先的权限插入使用 `code/name/type/path/sort_order/icon/method/description` 列名，与权威表结构 `02-create-tables.sql` 的 `permission_code/permission_name/permission_type/resource_path/http_method/parent_id/sort_no/status/deleted`（无 `icon/description` 列）不一致；修复前全新空库执行分别报：
+
+```text
+24: ERROR 1054 (42S22) at line 13: Unknown column 'code' in 'field list'
+25: ERROR 1054 (42S22) at line 60: Unknown column 'code' in 'field list'
+```
+
+当前提交中的兼容修改仅把列名/取值映射到现有结构、补充 `status/deleted` 过滤，并将 `ON DUPLICATE KEY UPDATE id=id` 改为无歧义的 `role_id=role_id`；**未改变任何权限编码、资源路径、HTTP 方法与角色授权范围**。菜单图标由前端 `AppLayout.vue` 按 `permission_code` 映射。若两位模块负责人后续调整各自权限种子，请以本文件与 `02-create-tables.sql` 的结构为准，并避免重新引入旧列名。

@@ -1,0 +1,19 @@
+# 可选的“大屏行为演示数据”覆盖文件。
+#
+# 方案 B 已将四角色账号（17）、数据范围（19）与实习演示数据（12→30）放入
+# 默认 docker-compose.yml，老师直接 `docker compose up -d` 即可登录四种角色。
+#
+# 本文件只额外加入成员6 的大屏行为种子（29）。它会生成约 490 条 is_demo=1
+# 的行为事件、推荐曝光与兴趣特征，适合需要演示实时大屏图表的场景；
+# 因为会写入较多演示事件，按组长要求不进入默认初始化。
+#
+# 使用方式（MySQL 仅在数据卷为空的首次初始化时执行脚本）：
+#   docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d
+#
+# 若 MySQL 数据卷已存在，需手动执行：
+#   mysql ... ai_student_job_agent < deploy/sql/29-behavior-demo.sql
+
+services:
+  mysql:
+    volumes:
+      - ./deploy/sql/29-behavior-demo.sql:/docker-entrypoint-initdb.d/29-behavior-demo.sql:ro

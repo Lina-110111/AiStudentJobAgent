@@ -22,6 +22,9 @@ services:
       - ./deploy/sql/03-init-basic-data.sql:/docker-entrypoint-initdb.d/03-init-basic-data.sql:ro
       - ./deploy/sql/04-auth-rbac.sql:/docker-entrypoint-initdb.d/04-auth-rbac.sql:ro
       - ./deploy/sql/05-user-management-permissions.sql:/docker-entrypoint-initdb.d/05-user-management-permissions.sql:ro
+      # 17 原编号在 08 之后，但 08 的演示岗位要求 sys_user 已存在；
+      # 挂载为 05z 使其在角色/权限初始化后、06/08 业务种子前执行。
+      - ./deploy/sql/17-demo-accounts.sql:/docker-entrypoint-initdb.d/05z-demo-accounts.sql:ro
       - ./deploy/sql/06-policy-dashboard.sql:/docker-entrypoint-initdb.d/06-policy-dashboard.sql:ro
       - ./deploy/sql/07-policy-dashboard-permissions.sql:/docker-entrypoint-initdb.d/07-policy-dashboard-permissions.sql:ro
       - ./deploy/sql/08-job-matching.sql:/docker-entrypoint-initdb.d/08-job-matching.sql:ro
@@ -33,12 +36,20 @@ services:
       - ./deploy/sql/15-resume.sql:/docker-entrypoint-initdb.d/15-resume.sql:ro
       - ./deploy/sql/16-resume-permissions.sql:/docker-entrypoint-initdb.d/16-resume-permissions.sql:ro
       - ./deploy/sql/18-dashboard-personal-permission.sql:/docker-entrypoint-initdb.d/18-dashboard-personal-permission.sql:ro
+      # 19 依赖 17 创建的四个账号，并补齐学生档案/带班/企业/院系范围。
+      - ./deploy/sql/19-demo-scope-data.sql:/docker-entrypoint-initdb.d/19-demo-scope-data.sql:ro
       - ./deploy/sql/20-internship-company-job.sql:/docker-entrypoint-initdb.d/20-internship-company-job.sql:ro
       - ./deploy/sql/21-cross-module-relations.sql:/docker-entrypoint-initdb.d/21-cross-module-relations.sql:ro
       - ./deploy/sql/22-interview-job.sql:/docker-entrypoint-initdb.d/22-interview-job.sql:ro
       - ./deploy/sql/23-rbac-admin-menu-dictionary.sql:/docker-entrypoint-initdb.d/23-rbac-admin-menu-dictionary.sql:ro
       - ./deploy/sql/24-search-permissions.sql:/docker-entrypoint-initdb.d/24-search-permissions.sql:ro
       - ./deploy/sql/25-realtime-notification.sql:/docker-entrypoint-initdb.d/25-realtime-notification.sql:ro
+      - ./deploy/sql/26-file-upload.sql:/docker-entrypoint-initdb.d/26-file-upload.sql:ro
+      - ./deploy/sql/27-behavior-recommend.sql:/docker-entrypoint-initdb.d/27-behavior-recommend.sql:ro
+      - ./deploy/sql/28-behavior-permissions.sql:/docker-entrypoint-initdb.d/28-behavior-permissions.sql:ro
+      # 12 依赖 19 的学生档案/带班关系、10 的审批流定义，且应在 20-23
+      # 表结构变更之后写入；挂载为 30，使其在全部核心脚本后执行。
+      - ./deploy/sql/12-internship-demo.sql:/docker-entrypoint-initdb.d/30-internship-demo.sql:ro
     healthcheck:
       test:
         - CMD-SHELL
