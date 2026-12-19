@@ -68,3 +68,29 @@ export interface ApplicationTrendData {
   demoData: boolean
   notice?: string | null
 }
+
+export interface PersonalModuleStat {
+  key: string
+  label: string
+  count: number | null
+  available: boolean
+  note?: string | null
+}
+
+export interface PersonalEmployment {
+  recordCount: number
+  employedCount: number
+  employmentRate: number
+  averageSalary?: number | null
+  rateDefinition: string
+}
+
+export interface PersonalDashboard {
+  scopeType: string
+  scopeDescription: string
+  studentCount: number
+  employment: PersonalEmployment
+  modules: PersonalModuleStat[]
+  dataMode: string
+  notice?: string | null
+}
