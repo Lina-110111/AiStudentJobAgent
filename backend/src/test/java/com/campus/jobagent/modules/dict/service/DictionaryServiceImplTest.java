@@ -1,6 +1,7 @@
 package com.campus.jobagent.modules.dict.service;
 
 import com.campus.jobagent.common.exception.BizException;
+import com.campus.jobagent.common.redis.RedisCacheService;
 import com.campus.jobagent.modules.auth.service.AuthAuditService;
 import com.campus.jobagent.modules.dict.dto.DictItemRequest;
 import com.campus.jobagent.modules.dict.dto.DictTypeRequest;
@@ -15,12 +16,16 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Duration;
 import java.util.List;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -31,12 +36,16 @@ class DictionaryServiceImplTest {
     @Mock private DictTypeMapper typeMapper;
     @Mock private DictItemMapper itemMapper;
     @Mock private AuthAuditService auditService;
+    @Mock private RedisCacheService cacheService;
 
     private DictionaryServiceImpl service;
 
     @BeforeEach
+    @SuppressWarnings("unchecked")
     void setUp() {
-        service = new DictionaryServiceImpl(typeMapper, itemMapper, auditService);
+        service = new DictionaryServiceImpl(typeMapper, itemMapper, auditService, cacheService);
+        lenient().when(cacheService.getOrLoad(anyString(), eq(DictionaryView.class), any(Supplier.class), any(Duration.class)))
+                .thenAnswer(invocation -> ((Supplier<DictionaryView>) invocation.getArgument(2)).get());
     }
 
     @Test

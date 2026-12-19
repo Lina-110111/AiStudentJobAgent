@@ -3,6 +3,8 @@ package com.campus.jobagent.modules.auth.controller;
 import com.campus.jobagent.common.api.Result;
 import com.campus.jobagent.common.api.ResultCode;
 import com.campus.jobagent.common.exception.BizException;
+import com.campus.jobagent.common.redis.RedisCacheKeys;
+import com.campus.jobagent.common.redis.RedisRateLimiter;
 import com.campus.jobagent.modules.auth.dto.CaptchaRequest;
 import com.campus.jobagent.modules.auth.dto.ChangePasswordCommand;
 import com.campus.jobagent.modules.auth.dto.ChangePasswordRequest;
@@ -36,49 +38,67 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Duration;
+
 @RestController
 @RequestMapping("/api/v1/auth")
 public class AuthController {
+
+    private static final Duration RATE_LIMIT_WINDOW = Duration.ofMinutes(1);
+    private static final int CAPTCHA_MAX_ATTEMPTS = 10;
+    private static final int EMAIL_CODE_MAX_ATTEMPTS = 5;
+    private static final int REGISTER_MAX_ATTEMPTS = 10;
+    private static final int LOGIN_MAX_ATTEMPTS = 20;
 
     private final CaptchaService captchaService;
     private final EmailCodeService emailCodeService;
     private final StudentRegistrationService registrationService;
     private final AuthService authService;
     private final CurrentUserService currentUserService;
+    private final RedisRateLimiter rateLimiter;
 
     public AuthController(
             CaptchaService captchaService,
             EmailCodeService emailCodeService,
             StudentRegistrationService registrationService,
             AuthService authService,
-            CurrentUserService currentUserService) {
+            CurrentUserService currentUserService,
+            RedisRateLimiter rateLimiter) {
         this.captchaService = captchaService;
         this.emailCodeService = emailCodeService;
         this.registrationService = registrationService;
         this.authService = authService;
         this.currentUserService = currentUserService;
+        this.rateLimiter = rateLimiter;
     }
 
     @PostMapping("/captcha")
     public Result<CaptchaChallengeView> captcha(
             @Valid @RequestBody CaptchaRequest request,
             HttpServletRequest servletRequest) {
+        String clientIp = clientIp(servletRequest);
+        rateLimiter.checkAllowed(
+                RedisCacheKeys.rateLimit("captcha", clientIp),
+                CAPTCHA_MAX_ATTEMPTS, RATE_LIMIT_WINDOW);
         return Result.ok(captchaService.createChallenge(
                 request.scene(),
                 request.type(),
-                clientIp(servletRequest)));
+                clientIp));
     }
 
     @PostMapping("/email-code")
     public Result<EmailCodeIssueResult> emailCode(
             @Valid @RequestBody EmailCodeRequest request,
             HttpServletRequest servletRequest) {
+        String clientIp = clientIp(servletRequest);
+        rateLimiter.checkAllowed(
+                RedisCacheKeys.rateLimit("email-code", clientIp),
+                EMAIL_CODE_MAX_ATTEMPTS, RATE_LIMIT_WINDOW);
         if (!EmailCodePurpose.REGISTER.equals(request.purpose())) {
             throw new BizException(
                     ResultCode.PARAM_INVALID,
                     "当前公开接口仅支持注册邮箱验证码");
         }
-        String clientIp = clientIp(servletRequest);
         captchaService.verify(
                 request.captchaChallengeId(),
                 CaptchaScene.EMAIL_CODE,
@@ -94,9 +114,13 @@ public class AuthController {
     public Result<RegisterResultView> register(
             @Valid @RequestBody RegisterRequest request,
             HttpServletRequest servletRequest) {
+        String clientIp = clientIp(servletRequest);
+        rateLimiter.checkAllowed(
+                RedisCacheKeys.rateLimit("register", clientIp),
+                REGISTER_MAX_ATTEMPTS, RATE_LIMIT_WINDOW);
         return Result.ok(registrationService.register(toRegisterCommand(
                 request,
-                clientIp(servletRequest),
+                clientIp,
                 userAgent(servletRequest))));
     }
 
@@ -104,12 +128,16 @@ public class AuthController {
     public Result<LoginResultView> login(
             @Valid @RequestBody LoginRequest request,
             HttpServletRequest servletRequest) {
+        String clientIp = clientIp(servletRequest);
+        rateLimiter.checkAllowed(
+                RedisCacheKeys.rateLimit("login", clientIp),
+                LOGIN_MAX_ATTEMPTS, RATE_LIMIT_WINDOW);
         return Result.ok(authService.login(new LoginCommand(
                 request.account(),
                 request.password(),
                 request.captchaChallengeId(),
                 request.captchaAnswer(),
-                clientIp(servletRequest),
+                clientIp,
                 userAgent(servletRequest))));
     }
 

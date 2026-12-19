@@ -2,6 +2,7 @@ package com.campus.jobagent.modules.job.service;
 
 import com.campus.jobagent.common.api.ResultCode;
 import com.campus.jobagent.common.exception.BizException;
+import com.campus.jobagent.common.redis.RedisCacheService;
 import com.campus.jobagent.modules.job.dto.JobApplyRequest;
 import com.campus.jobagent.modules.job.dto.JobMatchRequest;
 import com.campus.jobagent.modules.job.dto.JobPostRequest;
@@ -79,6 +80,9 @@ class JobServiceImplTest {
 
     @Mock
     private JobIndexSyncService jobIndexSyncService;
+
+    @Mock
+    private RedisCacheService cacheService;
 
     @InjectMocks
     private JobServiceImpl jobService;

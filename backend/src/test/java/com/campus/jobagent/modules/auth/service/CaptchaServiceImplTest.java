@@ -1,6 +1,8 @@
 package com.campus.jobagent.modules.auth.service;
 
 import com.campus.jobagent.common.exception.BizException;
+import com.campus.jobagent.common.redis.RedisCacheService;
+import com.campus.jobagent.common.redis.auth.CaptchaCredential;
 import com.campus.jobagent.modules.auth.config.AuthSecurityProperties;
 import com.campus.jobagent.modules.auth.entity.AuthCaptchaChallenge;
 import com.campus.jobagent.modules.auth.enums.CaptchaScene;
@@ -16,6 +18,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -26,6 +29,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -40,13 +45,16 @@ class CaptchaServiceImplTest {
     @Mock
     private AuthCaptchaChallengeMapper challengeMapper;
 
+    @Mock
+    private RedisCacheService cacheService;
+
     private HmacSha256Service hmacService;
     private CaptchaServiceImpl captchaService;
 
     @BeforeEach
     void setUp() {
         hmacService = new HmacSha256Service(properties());
-        captchaService = new CaptchaServiceImpl(challengeMapper, hmacService, CLOCK);
+        captchaService = new CaptchaServiceImpl(challengeMapper, hmacService, cacheService, CLOCK);
     }
 
     @Test
@@ -64,6 +72,7 @@ class CaptchaServiceImplTest {
         assertFalse(stored.getAnswerHash().contains(" = ?"));
         assertEquals(3, java.time.Duration.between(
                 LocalDateTime.now(CLOCK), stored.getExpiresAt()).toMinutes());
+        verify(cacheService).put(anyString(), any(CaptchaCredential.class), any(Duration.class));
     }
 
     @Test
@@ -131,6 +140,37 @@ class CaptchaServiceImplTest {
         assertEquals(6, view.options().size());
         assertFalse(view.prompt().contains(","));
         verify(challengeMapper).insert(any(AuthCaptchaChallenge.class));
+    }
+
+    @Test
+    void redisHitVerifiesCorrectAnswerAndEvictsKey() {
+        CaptchaCredential cred = redisCredential("redis-ok", CaptchaScene.LOGIN, "7");
+        when(cacheService.get(anyString(), eq(CaptchaCredential.class))).thenReturn(cred);
+
+        captchaService.verify("redis-ok", CaptchaScene.LOGIN, "7");
+
+        verify(cacheService).evict(anyString());
+        verify(challengeMapper, never()).recordAttempt(any(), anyBoolean());
+    }
+
+    @Test
+    void redisHitWrongAnswerWritesBackAttempt() {
+        CaptchaCredential cred = redisCredential("redis-wrong", CaptchaScene.LOGIN, "7");
+        when(cacheService.get(anyString(), eq(CaptchaCredential.class))).thenReturn(cred);
+
+        assertThrows(BizException.class,
+                () -> captchaService.verify("redis-wrong", CaptchaScene.LOGIN, "8"));
+
+        verify(cacheService).put(anyString(), eq(cred), any(Duration.class));
+        verify(challengeMapper, never()).recordAttempt(any(), anyBoolean());
+    }
+
+    private CaptchaCredential redisCredential(
+            String challengeId, CaptchaScene scene, String answer) {
+        long expiresAt = LocalDateTime.now(CLOCK).plusMinutes(3)
+                .atZone(CLOCK.getZone()).toInstant().toEpochMilli();
+        return new CaptchaCredential(challengeId, CaptchaType.MATH.name(), scene.name(),
+                hmacService.hash(answer), 0, 5, expiresAt, false);
     }
 
     private AuthCaptchaChallenge challenge(

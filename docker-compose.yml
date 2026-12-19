@@ -111,6 +111,27 @@ services:
     networks:
       - jobagent_net
 
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --save 60 1 --loglevel warning ${REDIS_PASSWORD:+--requirepass $$REDIS_PASSWORD}
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    ports:
+      - "${REDIS_HOST_PORT:-6378}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - redis-cli ${REDIS_PASSWORD:+-a $$REDIS_PASSWORD} ping | grep -q PONG
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - jobagent_net
+
   backend:
     build:
       context: ./backend
@@ -127,6 +148,10 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       KAFKA_NOTIFICATION_TOPIC: ${KAFKA_NOTIFICATION_TOPIC:-jobagent.notification}
       INSTANCE_ID: ${INSTANCE_ID:-backend-1}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_DATABASE: "0"
       JWT_SECRET: ${JWT_SECRET:?请在未提交的 .env 中设置 JWT_SECRET}
       JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-720}
       JWT_ISSUER: ${JWT_ISSUER:-ai-student-job-agent}
@@ -153,6 +178,8 @@ services:
       elasticsearch:
         condition: service_healthy
       kafka:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     healthcheck:
       test:
@@ -193,6 +220,7 @@ volumes:
   backend_logs:
   es_data:
   kafka_data:
+  redis_data:
 
 networks:
   jobagent_net:

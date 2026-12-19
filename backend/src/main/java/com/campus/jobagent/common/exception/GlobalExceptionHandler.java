@@ -94,6 +94,7 @@ public class GlobalExceptionHandler {
             case FORBIDDEN -> HttpStatus.FORBIDDEN;
             case NOT_FOUND -> HttpStatus.NOT_FOUND;
             case CONFLICT -> HttpStatus.CONFLICT;
+            case RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
             case SYSTEM_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
             default -> HttpStatus.OK;
         };
