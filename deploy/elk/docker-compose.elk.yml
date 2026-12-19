@@ -1,0 +1,65 @@
+# 集中式日志（成员2：文件安全与日志）—— ELK 可选叠加层
+#
+# 用法（在仓库根目录，与主 compose 一起叠加，复用同一套网络与 backend_logs 卷）：
+#   docker compose -f docker-compose.yml -f deploy/elk/docker-compose.elk.yml up -d
+# 只跑主链路时不带 -f 叠加文件即可，ELK 不会启动，不影响原有部署。
+#
+# 链路：backend（logback 写 /app/logs/backend.log）
+#        -> Filebeat（采集 backend_logs 卷）
+#        -> Logstash（grok 解析出 level / traceId / logger）
+#        -> Elasticsearch（索引 jobagent-logs-*）
+#        -> Kibana（可视化检索，默认 http://localhost:5601）
+
+name: ai-student-job-agent
+
+services:
+  logstash:
+    image: docker.elastic.co/logstash/logstash:8.15.0
+    restart: unless-stopped
+    environment:
+      LS_JAVA_OPTS: -Xms256m -Xmx256m
+      TZ: Asia/Shanghai
+    volumes:
+      - ./deploy/elk/logstash/pipeline:/usr/share/logstash/pipeline:ro
+    ports:
+      - "${LOGSTASH_BEATS_PORT:-5044}:5044"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    networks:
+      - jobagent_net
+
+  filebeat:
+    image: docker.elastic.co/beats/filebeat:8.15.0
+    restart: unless-stopped
+    # 读取卷内 root 写入的日志文件，需要 root 权限并放宽文件权限校验
+    user: root
+    command: ["filebeat", "-e", "-strict.perms=false"]
+    volumes:
+      - ./deploy/elk/filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - backend_logs:/var/log/jobagent:ro
+      - filebeat_data:/usr/share/filebeat/data
+    depends_on:
+      - logstash
+    networks:
+      - jobagent_net
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.15.0
+    restart: unless-stopped
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      I18N_LOCALE: zh-CN
+      SERVER_PUBLICBASEURL: http://localhost:${KIBANA_HOST_PORT:-5601}
+    ports:
+      - "${KIBANA_HOST_PORT:-5601}:5601"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    networks:
+      - jobagent_net
+
+volumes:
+  # 与主 compose 中的同名卷合并复用，不重复创建
+  backend_logs:
+  filebeat_data:

@@ -1,0 +1,34 @@
+# Filebeat 采集配置（成员2：文件安全与日志）
+# 只读采集 backend 容器的日志卷，按时间戳行做多行合并，异常栈不会被拆散。
+
+filebeat.inputs:
+  - type: filestream
+    id: jobagent-backend-logs
+    enabled: true
+    paths:
+      - /var/log/jobagent/*.log
+    parsers:
+      - multiline:
+          type: pattern
+          # logback 模板每行以 yyyy-MM-dd 开头，其余行（异常栈）合并到上一条
+          pattern: '^\d{4}-\d{2}-\d{2} '
+          negate: true
+          match: after
+          max_lines: 500
+    fields:
+      service: ai-student-job-agent-backend
+      env: ${ENV_NAME:local}
+    fields_under_root: false
+
+processors:
+  - add_host_metadata:
+      when.not.contains.tags: forwarded
+  - drop_fields:
+      fields: ["agent.ephemeral_id", "agent.version", "ecs.version", "input.type"]
+      ignore_missing: true
+
+output.logstash:
+  hosts: ["logstash:5044"]
+
+logging.level: info
+logging.to_files: false

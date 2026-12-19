@@ -1,6 +1,7 @@
 package com.campus.jobagent.modules.resume.controller;
 
 import com.campus.jobagent.common.api.Result;
+import com.campus.jobagent.common.audit.OperationLog;
 import com.campus.jobagent.common.page.PageResult;
 import com.campus.jobagent.modules.resume.dto.DiagnoseRequest;
 import com.campus.jobagent.modules.resume.dto.ResumeContent;
@@ -52,6 +53,8 @@ public class ResumeController {
 
     @PostMapping("/upload")
     @PreAuthorize("hasAuthority('api.resume.upload')")
+    @OperationLog(module = "resume", action = "UPLOAD_RESUME", targetType = "resume",
+            description = "上传简历文件")
     public Result<ResumeDetailView> upload(@RequestParam("file") MultipartFile file,
                                            @RequestParam(value = "title", required = false) String title,
                                            @AuthenticationPrincipal JwtPrincipal principal) {
@@ -80,6 +83,8 @@ public class ResumeController {
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('api.resume.update')")
+    @OperationLog(module = "resume", action = "UPDATE_RESUME", targetType = "resume",
+            description = "编辑简历内容并生成新版本", recordArgs = false)
     public Result<ResumeDetailView> update(@PathVariable Long id,
                                            @Valid @RequestBody ResumeContentRequest request,
                                            @AuthenticationPrincipal JwtPrincipal principal) {
@@ -88,6 +93,8 @@ public class ResumeController {
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAuthority('api.resume.delete')")
+    @OperationLog(module = "resume", action = "DELETE_RESUME", targetType = "resume",
+            description = "删除简历")
     public Result<Void> delete(@PathVariable Long id,
                                @AuthenticationPrincipal JwtPrincipal principal) {
         resumeService.delete(id, principal);
@@ -103,6 +110,8 @@ public class ResumeController {
 
     @PostMapping("/{id}/diagnose")
     @PreAuthorize("hasAuthority('api.resume.diagnose')")
+    @OperationLog(module = "resume", action = "DIAGNOSE_RESUME", targetType = "resume",
+            description = "发起简历 AI 诊断")
     public Result<ResumeDiagnosisView> diagnose(@PathVariable Long id,
                                                 @RequestBody(required = false) DiagnoseRequest request,
                                                 @AuthenticationPrincipal JwtPrincipal principal) {

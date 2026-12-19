@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  统一日志配置（成员2：文件安全与日志）
+
+  设计要点：
+  1. 控制台 + 文件双输出：容器里 docker logs 可看，落地文件供 Filebeat 采集。
+  2. 日志模板统一带 traceId，配合 TraceIdFilter 实现一次请求全链路可追。
+  3. 按天 + 按大小双维度轮转，单文件 50MB、保留 14 天、总量上限 2GB，避免磁盘被打满。
+  4. 文件写入使用异步 Appender，日志落盘不阻塞业务线程。
+  5. 文件路径取 Spring 属性 logging.file.name（可通过环境变量 LOGGING_FILE_NAME 覆盖，
+     docker-compose 中已设为 /app/logs/backend.log，默认落地到工作目录 logs/backend.log）。
+-->
+<configuration scan="false">
+
+    <springProperty scope="context" name="APP_NAME" source="spring.application.name" defaultValue="ai-student-job-agent"/>
+    <springProperty scope="context" name="LOG_FILE" source="logging.file.name" defaultValue="logs/backend.log"/>
+
+    <!-- 日志模板：时间 级别 [线程] [traceId] logger - 内容 -->
+    <property name="LOG_PATTERN"
+              value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [%X{traceId:-no-trace}] %logger{40} - %msg%n"/>
+    <property name="LOG_CHARSET" value="UTF-8"/>
+
+    <!-- 1. 控制台输出 -->
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>${LOG_PATTERN}</pattern>
+            <charset>${LOG_CHARSET}</charset>
+        </encoder>
+    </appender>
+
+    <!-- 2. 文件输出：按天 + 按大小轮转 -->
+    <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_FILE}</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <!-- 轮转文件名：backend.log.2026-12-19.0.gz -->
+            <fileNamePattern>${LOG_FILE}.%d{yyyy-MM-dd}.%i.gz</fileNamePattern>
+            <maxFileSize>50MB</maxFileSize>
+            <maxHistory>14</maxHistory>
+            <totalSizeCap>2GB</totalSizeCap>
+            <cleanHistoryOnStart>true</cleanHistoryOnStart>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${LOG_PATTERN}</pattern>
+            <charset>${LOG_CHARSET}</charset>
+        </encoder>
+    </appender>
+
+    <!-- 3. 异步包装，避免磁盘 IO 拖慢接口响应；队列满时丢弃日志而不是阻塞业务 -->
+    <appender name="ASYNC_FILE" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>1024</queueSize>
+        <discardingThreshold>0</discardingThreshold>
+        <neverBlock>true</neverBlock>
+        <appender-ref ref="FILE"/>
+    </appender>
+
+    <!-- 4. 分层级别：业务包 INFO，框架包收敛到 WARN 减少噪音 -->
+    <logger name="com.campus.jobagent" level="INFO"/>
+    <logger name="com.campus.jobagent.common.audit" level="DEBUG"/>
+    <logger name="org.springframework" level="WARN"/>
+    <logger name="org.apache.kafka" level="WARN"/>
+    <logger name="org.elasticsearch" level="WARN"/>
+    <logger name="com.zaxxer.hikari" level="WARN"/>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="ASYNC_FILE"/>
+    </root>
+</configuration>
