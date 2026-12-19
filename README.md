@@ -181,7 +181,7 @@ AiStudentJobAgent/
 | Git | 用于功能分支与 Pull Request 协作 |
 | IntelliJ IDEA | 后端开发与运行 |
 | Docker Desktop | 当前仓库没有 Compose 文件，因此当前不是后端启动的必需依赖 |
-| Redis 7 | 当前后端尚未配置或依赖 |
+| Redis 7 | 已接入：Spring Data Redis 旁路缓存、公开接口分布式限流，以及图形/邮箱验证码凭证的 Redis 存储（DB 保留审计兜底）；Compose 提供 redis:7-alpine（宿主 6378 → 容器 6379） |
 | Kafka | 当前后端尚未配置或依赖 |
 | Elasticsearch + IK | 当前后端尚未配置或依赖 |
 
@@ -240,8 +240,8 @@ docker compose version
 | MySQL | `localhost:3306` |
 | MySQL 数据库 | `ai_student_job_agent` |
 
-当前没有可确认的 Redis、Kafka 或 Elasticsearch 地址和端口。不要自行假设
-`6379`、`9092` 或 `9200` 就是本项目已经启用的端口。
+Redis 已纳入 Compose：容器内部 `redis:6379`，宿主机映射 `6378:6379`。Kafka、Elasticsearch
+暂无确认地址和端口，不要自行假设 `9092` 或 `9200` 已经启用。
 
 `.env.example` 是配置示例，不包含真实密码。Spring Boot 默认不会自动读取根目录
 `.env`，因此必须把变量注入 IDEA Run Configuration 或当前 PowerShell 会话。
@@ -266,7 +266,7 @@ Dockerfile
 
 1. 使用本机安装的 MySQL 8。
 2. 使用 DBeaver 连接和检查数据库。
-3. 当前不要求启动 Redis、Kafka、Elasticsearch。
+3. Redis 已接入缓存与限流，随 Compose 启动；Kafka、Elasticsearch 按需启动。
 4. 后续如果团队增加 Docker Compose 文件，应先核对实际文件后再执行容器命令。
 
 不要在缺少 Compose 文件时执行 `docker compose up` 并假设服务已经创建。
@@ -481,7 +481,7 @@ npm run build
 | MySQL `using password: NO` | 配置 `DB_PASSWORD`；不要只复制 `.env.example` 而不注入环境变量 |
 | MySQL `Access denied` | 核对用户名、密码、用户权限；默认用户为 `root`，但本机可能不同 |
 | MySQL 连接失败 | 检查 MySQL 是否启动、3306 是否监听、数据库是否存在、`DB_URL` 是否正确 |
-| Redis 连接失败 | 当前后端没有 Redis 配置和依赖；若出现相关错误，先确认是否误改了其他成员代码或配置 |
+| Redis 连接失败 | 后端对 Redis 故障做了降级：缓存读取回源数据库、限流故障放行；检查 `REDIS_HOST/REDIS_PORT/REDIS_PASSWORD` 与 6378 端口监听 |
 | Kafka 连接失败 | 当前后端没有 Kafka 配置和依赖；不要假设 9092 已经属于本项目 |
 | Elasticsearch 连接失败 | 当前后端没有 Elasticsearch 配置和依赖；不要假设 9200 已经启用 |
 | 8080 端口被占用 | 使用 `Get-NetTCPConnection -LocalPort 8080` 检查占用进程，确认后再调整 `SERVER_PORT` |

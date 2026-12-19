@@ -2,6 +2,9 @@ package com.campus.jobagent.modules.auth.service;
 
 import com.campus.jobagent.common.api.ResultCode;
 import com.campus.jobagent.common.exception.BizException;
+import com.campus.jobagent.common.redis.RedisCacheKeys;
+import com.campus.jobagent.common.redis.RedisCacheService;
+import com.campus.jobagent.common.redis.auth.EmailCodeCredential;
 import com.campus.jobagent.modules.auth.entity.AuthEmailCode;
 import com.campus.jobagent.modules.auth.enums.EmailCodePurpose;
 import com.campus.jobagent.modules.auth.mail.EmailCodeMessage;
@@ -38,6 +41,7 @@ public class EmailCodeServiceImpl implements EmailCodeService {
     private final AuthEmailCodeMapper emailCodeMapper;
     private final HmacSha256Service hmacSha256Service;
     private final EmailCodeSender emailCodeSender;
+    private final RedisCacheService cacheService;
     private final Clock clock;
     private final SecureRandom secureRandom = new SecureRandom();
 
@@ -45,10 +49,12 @@ public class EmailCodeServiceImpl implements EmailCodeService {
             AuthEmailCodeMapper emailCodeMapper,
             HmacSha256Service hmacSha256Service,
             EmailCodeSender emailCodeSender,
+            RedisCacheService cacheService,
             @Qualifier("authClock") Clock clock) {
         this.emailCodeMapper = emailCodeMapper;
         this.hmacSha256Service = hmacSha256Service;
         this.emailCodeSender = emailCodeSender;
+        this.cacheService = cacheService;
         this.clock = clock;
     }
 
@@ -83,6 +89,14 @@ public class EmailCodeServiceImpl implements EmailCodeService {
         entity.setCreatedAt(now);
         emailCodeMapper.insert(entity);
 
+        EmailCodeCredential credential = new EmailCodeCredential(
+                emailHash, userId, purpose.name(), entity.getCodeHash(),
+                0, MAX_ATTEMPTS,
+                now.atZone(clock.getZone()).toInstant().toEpochMilli(),
+                expiresAt.atZone(clock.getZone()).toInstant().toEpochMilli(), false);
+        cacheService.put(RedisCacheKeys.emailCode(emailHash, purpose.name()),
+                credential, Duration.ofMinutes(CODE_EXPIRE_MINUTES));
+
         emailCodeSender.send(new EmailCodeMessage(
                 normalizedEmail,
                 purpose,
@@ -104,6 +118,14 @@ public class EmailCodeServiceImpl implements EmailCodeService {
         }
 
         String emailHash = hmacSha256Service.hash(normalizedEmail);
+        String redisKey = RedisCacheKeys.emailCode(emailHash, purpose.name());
+        EmailCodeCredential credential =
+                cacheService.get(redisKey, EmailCodeCredential.class);
+        if (credential != null) {
+            verifyViaRedis(redisKey, credential, purpose, code);
+            return;
+        }
+
         AuthEmailCode entity =
                 emailCodeMapper.findLatestUsable(emailHash, purpose.name());
         LocalDateTime now = LocalDateTime.now(clock);
@@ -126,6 +148,35 @@ public class EmailCodeServiceImpl implements EmailCodeService {
         if (!correct) {
             throw new BizException(ResultCode.PARAM_INVALID, "邮箱验证码错误");
         }
+    }
+
+    private void verifyViaRedis(String redisKey, EmailCodeCredential credential,
+                                EmailCodePurpose purpose, String code) {
+        long nowMillis = clock.millis();
+        if (credential.isConsumed()
+                || credential.getExpiresAtEpochMillis() <= nowMillis
+                || credential.getAttemptCount() >= credential.getMaxAttempts()) {
+            throw invalidCode();
+        }
+        if (!purpose.name().equals(credential.getPurpose())) {
+            throw new BizException(ResultCode.PARAM_INVALID, "邮箱验证码用途不匹配");
+        }
+
+        boolean correct = hmacSha256Service.matches(code.trim(), credential.getCodeHash());
+        if (correct) {
+            cacheService.evict(redisKey);
+            return;
+        }
+
+        int nextAttempt = credential.getAttemptCount() + 1;
+        long remainingMillis = credential.getExpiresAtEpochMillis() - nowMillis;
+        if (nextAttempt >= credential.getMaxAttempts() || remainingMillis <= 0) {
+            cacheService.evict(redisKey);
+        } else {
+            credential.setAttemptCount(nextAttempt);
+            cacheService.put(redisKey, credential, Duration.ofMillis(remainingMillis));
+        }
+        throw new BizException(ResultCode.PARAM_INVALID, "邮箱验证码错误");
     }
 
     private void enforceSendFrequency(

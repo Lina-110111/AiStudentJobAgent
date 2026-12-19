@@ -1,6 +1,7 @@
 package com.campus.jobagent.config;
 
 import com.campus.jobagent.common.api.Result;
+import com.campus.jobagent.common.redis.RedisRateLimiter;
 import com.campus.jobagent.modules.auth.controller.AuthController;
 import com.campus.jobagent.modules.auth.controller.AuthExceptionHandler;
 import com.campus.jobagent.modules.auth.security.HmacSha256Service;
@@ -72,6 +73,9 @@ class SecurityConfigTest {
 
     @MockitoBean
     private RolePermissionQueryService rolePermissionQueryService;
+
+    @MockitoBean
+    private RedisRateLimiter redisRateLimiter;
 
     @Test
     void publicAuthEndpointsAreReachableWithoutToken() throws Exception {

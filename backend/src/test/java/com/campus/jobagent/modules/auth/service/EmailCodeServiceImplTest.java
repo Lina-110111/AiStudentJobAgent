@@ -1,6 +1,8 @@
 package com.campus.jobagent.modules.auth.service;
 
 import com.campus.jobagent.common.exception.BizException;
+import com.campus.jobagent.common.redis.RedisCacheService;
+import com.campus.jobagent.common.redis.auth.EmailCodeCredential;
 import com.campus.jobagent.modules.auth.config.AuthSecurityProperties;
 import com.campus.jobagent.modules.auth.entity.AuthEmailCode;
 import com.campus.jobagent.modules.auth.enums.EmailCodePurpose;
@@ -16,6 +18,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -28,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -47,6 +51,9 @@ class EmailCodeServiceImplTest {
     @Mock
     private EmailCodeSender emailCodeSender;
 
+    @Mock
+    private RedisCacheService cacheService;
+
     private HmacSha256Service hmacService;
     private EmailCodeServiceImpl emailCodeService;
 
@@ -54,7 +61,7 @@ class EmailCodeServiceImplTest {
     void setUp() {
         hmacService = new HmacSha256Service(properties());
         emailCodeService = new EmailCodeServiceImpl(
-                emailCodeMapper, hmacService, emailCodeSender, CLOCK);
+                emailCodeMapper, hmacService, emailCodeSender, cacheService, CLOCK);
     }
 
     @Test
@@ -84,6 +91,7 @@ class EmailCodeServiceImplTest {
         assertFalse(sentMessage.get().toString().contains(sentMessage.get().code()));
         assertEquals(300, java.time.Duration.between(
                 LocalDateTime.now(CLOCK), result.expiresAt()).toSeconds());
+        verify(cacheService).put(anyString(), any(EmailCodeCredential.class), any(Duration.class));
     }
 
     @Test
@@ -145,6 +153,38 @@ class EmailCodeServiceImplTest {
         assertThrows(BizException.class, () -> emailCodeService.issue(
                 EMAIL, null, EmailCodePurpose.REGISTER, "127.0.0.1"));
         verify(emailCodeSender, never()).send(any(EmailCodeMessage.class));
+    }
+
+    @Test
+    void redisHitVerifiesCorrectCodeAndEvictsKey() {
+        EmailCodeCredential cred = redisCredential("123456", EmailCodePurpose.REGISTER);
+        when(cacheService.get(anyString(), eq(EmailCodeCredential.class))).thenReturn(cred);
+
+        emailCodeService.verify(EMAIL, EmailCodePurpose.REGISTER, "123456");
+
+        verify(cacheService).evict(anyString());
+        verify(emailCodeMapper, never()).recordAttempt(any(), anyBoolean());
+    }
+
+    @Test
+    void redisHitWrongCodeWritesBackAttempt() {
+        EmailCodeCredential cred = redisCredential("123456", EmailCodePurpose.REGISTER);
+        when(cacheService.get(anyString(), eq(EmailCodeCredential.class))).thenReturn(cred);
+
+        assertThrows(BizException.class,
+                () -> emailCodeService.verify(EMAIL, EmailCodePurpose.REGISTER, "000000"));
+
+        verify(cacheService).put(anyString(), eq(cred), any(Duration.class));
+        verify(emailCodeMapper, never()).recordAttempt(any(), anyBoolean());
+    }
+
+    private EmailCodeCredential redisCredential(String code, EmailCodePurpose purpose) {
+        long sentAt = LocalDateTime.now(CLOCK).minusSeconds(10)
+                .atZone(CLOCK.getZone()).toInstant().toEpochMilli();
+        long expiresAt = LocalDateTime.now(CLOCK).plusMinutes(5)
+                .atZone(CLOCK.getZone()).toInstant().toEpochMilli();
+        return new EmailCodeCredential(hmacService.hash(EMAIL), null, purpose.name(),
+                hmacService.hash(code), 0, 5, sentAt, expiresAt, false);
     }
 
     private AuthEmailCode entity(String code, EmailCodePurpose purpose) {

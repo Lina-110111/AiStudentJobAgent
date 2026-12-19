@@ -2,6 +2,9 @@ package com.campus.jobagent.modules.auth.service;
 
 import com.campus.jobagent.common.api.ResultCode;
 import com.campus.jobagent.common.exception.BizException;
+import com.campus.jobagent.common.redis.RedisCacheKeys;
+import com.campus.jobagent.common.redis.RedisCacheService;
+import com.campus.jobagent.common.redis.auth.CaptchaCredential;
 import com.campus.jobagent.modules.auth.entity.AuthCaptchaChallenge;
 import com.campus.jobagent.modules.auth.enums.CaptchaScene;
 import com.campus.jobagent.modules.auth.enums.CaptchaType;
@@ -16,6 +19,7 @@ import org.springframework.util.StringUtils;
 
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -33,6 +37,7 @@ public class CaptchaServiceImpl implements CaptchaService {
 
     private final AuthCaptchaChallengeMapper challengeMapper;
     private final HmacSha256Service hmacSha256Service;
+    private final RedisCacheService cacheService;
     private final Clock clock;
     private final SecureRandom secureRandom = new SecureRandom();
     private final List<SequenceShape> sequenceShapes = List.of(
@@ -47,9 +52,11 @@ public class CaptchaServiceImpl implements CaptchaService {
     public CaptchaServiceImpl(
             AuthCaptchaChallengeMapper challengeMapper,
             HmacSha256Service hmacSha256Service,
+            RedisCacheService cacheService,
             @Qualifier("authClock") Clock clock) {
         this.challengeMapper = challengeMapper;
         this.hmacSha256Service = hmacSha256Service;
+        this.cacheService = cacheService;
         this.clock = clock;
     }
 
@@ -84,6 +91,12 @@ public class CaptchaServiceImpl implements CaptchaService {
         entity.setCreatedAt(now);
         challengeMapper.insert(entity);
 
+        CaptchaCredential credential = new CaptchaCredential(
+                challengeId, type.name(), scene.name(), entity.getAnswerHash(),
+                0, MAX_ATTEMPTS,
+                expiresAt.atZone(clock.getZone()).toInstant().toEpochMilli(), false);
+        cacheService.put(RedisCacheKeys.captchaChallenge(challengeId), credential, Duration.ofMinutes(3));
+
         return new CaptchaChallengeView(
                 challengeId,
                 type,
@@ -103,6 +116,14 @@ public class CaptchaServiceImpl implements CaptchaService {
                 || !StringUtils.hasText(answer)
                 || answer.length() > MAX_ANSWER_LENGTH) {
             throw invalidChallenge();
+        }
+
+        String redisKey = RedisCacheKeys.captchaChallenge(challengeId);
+        CaptchaCredential credential =
+                cacheService.get(redisKey, CaptchaCredential.class);
+        if (credential != null) {
+            verifyViaRedis(redisKey, credential, scene, answer);
+            return;
         }
 
         AuthCaptchaChallenge challenge =
@@ -129,6 +150,36 @@ public class CaptchaServiceImpl implements CaptchaService {
         if (!correct) {
             throw new BizException(ResultCode.PARAM_INVALID, "验证码错误");
         }
+    }
+
+    private void verifyViaRedis(String redisKey, CaptchaCredential credential,
+                                CaptchaScene scene, String answer) {
+        long nowMillis = clock.millis();
+        if (credential.isConsumed()
+                || credential.getExpiresAtEpochMillis() <= nowMillis
+                || credential.getAttemptCount() >= credential.getMaxAttempts()) {
+            throw invalidChallenge();
+        }
+        if (!scene.name().equals(credential.getScene())) {
+            throw new BizException(ResultCode.PARAM_INVALID, "验证码场景不匹配");
+        }
+
+        boolean correct = hmacSha256Service.matches(
+                normalizeAnswer(answer), credential.getAnswerHash());
+        if (correct) {
+            cacheService.evict(redisKey);
+            return;
+        }
+
+        int nextAttempt = credential.getAttemptCount() + 1;
+        long remainingMillis = credential.getExpiresAtEpochMillis() - nowMillis;
+        if (nextAttempt >= credential.getMaxAttempts() || remainingMillis <= 0) {
+            cacheService.evict(redisKey);
+        } else {
+            credential.setAttemptCount(nextAttempt);
+            cacheService.put(redisKey, credential, Duration.ofMillis(remainingMillis));
+        }
+        throw new BizException(ResultCode.PARAM_INVALID, "验证码错误");
     }
 
     private GeneratedChallenge generateMathChallenge() {

@@ -6,6 +6,8 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.campus.jobagent.common.api.ResultCode;
 import com.campus.jobagent.common.exception.BizException;
 import com.campus.jobagent.common.page.PageResult;
+import com.campus.jobagent.common.redis.RedisCacheKeys;
+import com.campus.jobagent.common.redis.RedisCacheService;
 import com.campus.jobagent.modules.search.service.JobIndexSyncService;
 import com.campus.jobagent.modules.job.dto.ApplicationQuery;
 import com.campus.jobagent.modules.job.dto.ApplicationStatusRequest;
@@ -39,6 +41,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -67,6 +70,8 @@ public class JobServiceImpl implements JobService {
             ApplicationStatus.WITHDRAWN, EnumSet.noneOf(ApplicationStatus.class)
     );
 
+    private static final Duration COMPANIES_TTL = Duration.ofMinutes(30);
+
     private final JobPostMapper jobPostMapper;
 
     private final JobApplicationMapper jobApplicationMapper;
@@ -87,6 +92,8 @@ public class JobServiceImpl implements JobService {
 
     private final JobIndexSyncService jobIndexSyncService;
 
+    private final RedisCacheService cacheService;
+
     public JobServiceImpl(
             JobPostMapper jobPostMapper,
             JobApplicationMapper jobApplicationMapper,
@@ -97,7 +104,8 @@ public class JobServiceImpl implements JobService {
             DataScopeService dataScopeService,
             JobMatchService jobMatchService,
             ResumeReferenceProvider resumeReferenceProvider,
-            JobIndexSyncService jobIndexSyncService) {
+            JobIndexSyncService jobIndexSyncService,
+            RedisCacheService cacheService) {
         this.jobPostMapper = jobPostMapper;
         this.jobApplicationMapper = jobApplicationMapper;
         this.jobMatchRecordMapper = jobMatchRecordMapper;
@@ -108,6 +116,7 @@ public class JobServiceImpl implements JobService {
         this.jobMatchService = jobMatchService;
         this.resumeReferenceProvider = resumeReferenceProvider;
         this.jobIndexSyncService = jobIndexSyncService;
+        this.cacheService = cacheService;
     }
 
     @Override
@@ -182,13 +191,20 @@ public class JobServiceImpl implements JobService {
 
     @Override
     @Transactional(readOnly = true)
+    @SuppressWarnings("unchecked")
     public List<CompanyOption> listCompanies() {
-        return companyRefMapper.selectList(Wrappers.<CompanyRef>lambdaQuery()
+        List<CompanyOption> cached = cacheService.get(RedisCacheKeys.jobCompanies(), List.class);
+        if (cached != null) {
+            return cached;
+        }
+        List<CompanyOption> loaded = companyRefMapper.selectList(Wrappers.<CompanyRef>lambdaQuery()
                         .eq(CompanyRef::getStatus, 1)
                         .orderByAsc(CompanyRef::getId))
                 .stream()
                 .map(company -> new CompanyOption(company.getId(), company.getCompanyName()))
                 .toList();
+        cacheService.put(RedisCacheKeys.jobCompanies(), loaded, COMPANIES_TTL);
+        return loaded;
     }
 
     @Override

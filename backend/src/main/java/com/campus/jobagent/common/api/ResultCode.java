@@ -7,6 +7,7 @@ public enum ResultCode {
     FORBIDDEN(403, "无权访问"),
     NOT_FOUND(404, "请求资源不存在"),
     CONFLICT(409, "数据状态冲突"),
+    RATE_LIMITED(429, "请求过于频繁，请稍后再试"),
     SYSTEM_ERROR(500, "服务器内部错误");
 
     private final int code;

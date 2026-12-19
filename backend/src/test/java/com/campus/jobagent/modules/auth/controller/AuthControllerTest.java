@@ -1,5 +1,6 @@
 package com.campus.jobagent.modules.auth.controller;
 
+import com.campus.jobagent.common.redis.RedisRateLimiter;
 import com.campus.jobagent.modules.auth.dto.ChangePasswordCommand;
 import com.campus.jobagent.modules.auth.dto.EmailCodeRequest;
 import com.campus.jobagent.modules.auth.dto.RegisterCommand;
@@ -64,6 +65,9 @@ class AuthControllerTest {
     @Mock
     private CurrentUserService currentUserService;
 
+    @Mock
+    private RedisRateLimiter rateLimiter;
+
     private MockMvc mockMvc;
     private AuthController controller;
 
@@ -74,7 +78,8 @@ class AuthControllerTest {
                 emailCodeService,
                 registrationService,
                 authService,
-                currentUserService);
+                currentUserService,
+                rateLimiter);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new AuthExceptionHandler())
                 .build();

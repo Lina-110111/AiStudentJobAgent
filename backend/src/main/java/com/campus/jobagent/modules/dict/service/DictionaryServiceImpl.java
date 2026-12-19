@@ -5,6 +5,8 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.campus.jobagent.common.api.ResultCode;
 import com.campus.jobagent.common.exception.BizException;
 import com.campus.jobagent.common.page.PageResult;
+import com.campus.jobagent.common.redis.RedisCacheKeys;
+import com.campus.jobagent.common.redis.RedisCacheService;
 import com.campus.jobagent.modules.auth.service.AuthAuditService;
 import com.campus.jobagent.modules.dict.dto.DictItemRequest;
 import com.campus.jobagent.modules.dict.dto.DictTypeRequest;
@@ -21,26 +23,39 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
 @Service
 public class DictionaryServiceImpl implements DictionaryService {
 
+    private static final Duration DICT_TTL = Duration.ofMinutes(30);
+
     private final DictTypeMapper typeMapper;
     private final DictItemMapper itemMapper;
     private final AuthAuditService auditService;
+    private final RedisCacheService cacheService;
 
     public DictionaryServiceImpl(DictTypeMapper typeMapper, DictItemMapper itemMapper,
-                                 AuthAuditService auditService) {
+                                 AuthAuditService auditService, RedisCacheService cacheService) {
         this.typeMapper = typeMapper;
         this.itemMapper = itemMapper;
         this.auditService = auditService;
+        this.cacheService = cacheService;
     }
 
     @Override
     @Transactional(readOnly = true)
     public DictionaryView runtime(String dictCode) {
+        return cacheService.getOrLoad(
+                RedisCacheKeys.dictRuntime(dictCode),
+                DictionaryView.class,
+                () -> loadRuntime(dictCode),
+                DICT_TTL);
+    }
+
+    private DictionaryView loadRuntime(String dictCode) {
         DictType type = requireType(dictCode);
         if (!Integer.valueOf(1).equals(type.getStatus())) {
             throw new BizException(ResultCode.NOT_FOUND, "字典不存在或已停用");
@@ -81,6 +96,7 @@ public class DictionaryServiceImpl implements DictionaryService {
         }
         audit(operatorUserId, "DICT_TYPE_CREATED", type.getId(),
                 Map.of("dictCode", code), ipAddress, userAgent);
+        evictDictCache(code);
         return toView(type, List.of());
     }
 
@@ -97,6 +113,7 @@ public class DictionaryServiceImpl implements DictionaryService {
         typeMapper.updateById(type);
         audit(operatorUserId, "DICT_TYPE_UPDATED", type.getId(),
                 Map.of("dictCode", type.getDictCode()), ipAddress, userAgent);
+        evictDictCache(type.getDictCode());
         return toView(type, itemMapper.selectByDictCode(type.getDictCode(), true));
     }
 
@@ -109,12 +126,21 @@ public class DictionaryServiceImpl implements DictionaryService {
         typeMapper.updateById(type);
         audit(operatorUserId, "DICT_TYPE_STATUS_UPDATED", type.getId(),
                 Map.of("dictCode", type.getDictCode(), "status", status), ipAddress, userAgent);
+        evictDictCache(type.getDictCode());
         return toView(type, itemMapper.selectByDictCode(type.getDictCode(), true));
     }
 
     @Override
     @Transactional(readOnly = true)
     public DictionaryView items(String dictCode, boolean includeDisabled) {
+        return cacheService.getOrLoad(
+                RedisCacheKeys.dictItems(dictCode, includeDisabled),
+                DictionaryView.class,
+                () -> loadItems(dictCode, includeDisabled),
+                DICT_TTL);
+    }
+
+    private DictionaryView loadItems(String dictCode, boolean includeDisabled) {
         DictType type = requireType(dictCode);
         return toView(type, itemMapper.selectByDictCode(dictCode, includeDisabled));
     }
@@ -134,6 +160,7 @@ public class DictionaryServiceImpl implements DictionaryService {
         audit(operatorUserId, "DICT_ITEM_CREATED", item.getId(),
                 Map.of("dictCode", dictCode, "itemValue", item.getItemValue()),
                 ipAddress, userAgent);
+        evictDictCache(dictCode);
         return toView(type, itemMapper.selectByDictCode(dictCode, true));
     }
 
@@ -152,6 +179,7 @@ public class DictionaryServiceImpl implements DictionaryService {
         audit(operatorUserId, "DICT_ITEM_UPDATED", item.getId(),
                 Map.of("dictCode", item.getDictCode(), "itemValue", item.getItemValue()),
                 ipAddress, userAgent);
+        evictDictCache(item.getDictCode());
         return items(item.getDictCode(), true);
     }
 
@@ -163,6 +191,7 @@ public class DictionaryServiceImpl implements DictionaryService {
         audit(operatorUserId, "DICT_ITEM_DELETED", id,
                 Map.of("dictCode", item.getDictCode(), "itemValue", item.getItemValue()),
                 ipAddress, userAgent);
+        evictDictCache(item.getDictCode());
     }
 
     private void applyItem(DictItem item, DictItemRequest request) {
@@ -212,6 +241,11 @@ public class DictionaryServiceImpl implements DictionaryService {
     private void audit(Long operatorUserId, String type, Long targetId, Map<String, Object> details,
                        String ipAddress, String userAgent) {
         auditService.record(operatorUserId, type, "DICTIONARY", targetId, details, ipAddress, userAgent);
+    }
+
+    private void evictDictCache(String dictCode) {
+        cacheService.evict(RedisCacheKeys.dictRuntime(dictCode));
+        cacheService.evictByPrefix(RedisCacheKeys.dictItemsPrefix(dictCode));
     }
 
     private String trimToNull(String value) {
