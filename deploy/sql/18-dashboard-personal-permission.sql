@@ -6,6 +6,8 @@
 -- 说明：数据范围仍由后端 DataScopeService 在运行时强制校验，
 --       接口权限不能替代数据范围判断。
 
+USE ai_student_job_agent;
+
 START TRANSACTION;
 
 INSERT INTO sys_permission (
