@@ -91,7 +91,7 @@ start_backend() {
   if proc_on_port "$BACKEND_PORT" 'java'; then
     echo "⚠ $BACKEND_PORT 已有后端 java 在运行，跳过启动"; return 0
   fi
-  echo "→ 启动后端（$BACKEND_PORT），日志: logs/backend.log ..."
+  echo "→ 启动后端（${BACKEND_PORT}），日志: logs/backend.log ..."
   cd "$ROOT/backend"
   SERVER_PORT="$BACKEND_PORT" nohup "$MVN" spring-boot:run -DskipTests -q > "$ROOT/logs/backend.log" 2>&1 < /dev/null &
   echo $! > "$ROOT/logs/backend.pid"
