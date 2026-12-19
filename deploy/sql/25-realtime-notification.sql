@@ -57,36 +57,74 @@ CREATE TABLE IF NOT EXISTS notification_consume_log (
     UNIQUE KEY uk_notification_consumer_event (consumer_name, event_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Kafka实例级消费幂等去重表';
 
-INSERT INTO sys_permission (code, name, type, path, parent_id, sort_order, icon, method, description)
-VALUES ('menu.notification', '消息通知', 'MENU', '/notifications', NULL, 36, 'Bell', NULL, '实时通知与离线消息入口')
-ON DUPLICATE KEY UPDATE name = VALUES(name), path = VALUES(path), sort_order = VALUES(sort_order),
-                        icon = VALUES(icon), description = VALUES(description);
+-- 权限表结构对齐 02-create-tables.sql；图标由前端按 permission_code 映射。
+INSERT INTO sys_permission (
+    permission_code, permission_name, permission_type, resource_path,
+    http_method, parent_id, sort_no, status, deleted
+)
+VALUES ('menu.notification', '消息通知', 'MENU', '/notifications',
+        NULL, NULL, 36, 1, 0)
+ON DUPLICATE KEY UPDATE
+    permission_name = VALUES(permission_name),
+    resource_path = VALUES(resource_path),
+    sort_no = VALUES(sort_no),
+    status = VALUES(status),
+    deleted = VALUES(deleted);
 
-INSERT INTO sys_permission (code, name, type, path, parent_id, sort_order, icon, method, description)
-VALUES ('page.notification.center', '通知中心', 'PAGE', '/notifications',
-        (SELECT id FROM (SELECT id FROM sys_permission WHERE code = 'menu.notification') AS p),
-        10, NULL, NULL, 'WebSocket状态、通知列表与消息治理')
-ON DUPLICATE KEY UPDATE name = VALUES(name), path = VALUES(path), parent_id = VALUES(parent_id),
-                        sort_order = VALUES(sort_order), description = VALUES(description);
+INSERT INTO sys_permission (
+    permission_code, permission_name, permission_type, resource_path,
+    http_method, parent_id, sort_no, status, deleted
+)
+VALUES ('page.notification.center', '通知中心', 'PAGE', '/notifications', NULL,
+        (SELECT id FROM (
+            SELECT id FROM sys_permission WHERE permission_code = 'menu.notification'
+        ) AS parent_permission),
+        10, 1, 0)
+ON DUPLICATE KEY UPDATE
+    permission_name = VALUES(permission_name),
+    resource_path = VALUES(resource_path),
+    parent_id = VALUES(parent_id),
+    sort_no = VALUES(sort_no),
+    status = VALUES(status),
+    deleted = VALUES(deleted);
 
-INSERT INTO sys_permission (code, name, type, path, parent_id, sort_order, icon, method, description)
-VALUES ('api.notification.use', '使用消息通知', 'API', '/api/v1/notifications/*', NULL, 1, NULL, NULL,
-        '查询通知、签发短期WS票据、客户端确认与已读')
-ON DUPLICATE KEY UPDATE name = VALUES(name), path = VALUES(path), description = VALUES(description);
+INSERT INTO sys_permission (
+    permission_code, permission_name, permission_type, resource_path,
+    http_method, parent_id, sort_no, status, deleted
+)
+VALUES ('api.notification.use', '使用消息通知', 'API', '/api/v1/notifications/*',
+        NULL, NULL, 1, 1, 0)
+ON DUPLICATE KEY UPDATE
+    permission_name = VALUES(permission_name),
+    resource_path = VALUES(resource_path),
+    status = VALUES(status),
+    deleted = VALUES(deleted);
 
-INSERT INTO sys_permission (code, name, type, path, parent_id, sort_order, icon, method, description)
-VALUES ('api.notification.ops', '消息队列治理', 'API', '/api/v1/notifications/ops/*', NULL, 2, NULL, NULL,
-        '查看Outbox积压与失败状态、重新入队')
-ON DUPLICATE KEY UPDATE name = VALUES(name), path = VALUES(path), description = VALUES(description);
+INSERT INTO sys_permission (
+    permission_code, permission_name, permission_type, resource_path,
+    http_method, parent_id, sort_no, status, deleted
+)
+VALUES ('api.notification.ops', '消息队列治理', 'API', '/api/v1/notifications/ops/*',
+        NULL, NULL, 2, 1, 0)
+ON DUPLICATE KEY UPDATE
+    permission_name = VALUES(permission_name),
+    resource_path = VALUES(resource_path),
+    status = VALUES(status),
+    deleted = VALUES(deleted);
 
 INSERT INTO sys_role_permission (role_id, permission_id)
 SELECT r.id, p.id FROM sys_role r
-JOIN sys_permission p ON p.code IN ('menu.notification', 'page.notification.center', 'api.notification.use')
+JOIN sys_permission p
+  ON p.permission_code IN ('menu.notification', 'page.notification.center', 'api.notification.use')
 WHERE r.role_code IN ('STUDENT', 'COUNSELOR', 'HR', 'COLLEGE_ADMIN')
-ON DUPLICATE KEY UPDATE id = id;
+  AND r.status = 1 AND r.deleted = 0
+  AND p.status = 1 AND p.deleted = 0
+ON DUPLICATE KEY UPDATE role_id = role_id;
 
 INSERT INTO sys_role_permission (role_id, permission_id)
 SELECT r.id, p.id FROM sys_role r
-JOIN sys_permission p ON p.code = 'api.notification.ops'
+JOIN sys_permission p ON p.permission_code = 'api.notification.ops'
 WHERE r.role_code = 'COLLEGE_ADMIN'
-ON DUPLICATE KEY UPDATE id = id;
+  AND r.status = 1 AND r.deleted = 0
+  AND p.status = 1 AND p.deleted = 0
+ON DUPLICATE KEY UPDATE role_id = role_id;

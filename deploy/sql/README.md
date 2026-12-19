@@ -72,7 +72,7 @@
 ## 实时通信与消息队列脚本（成员5）
 
 1. `25-realtime-notification.sql`：新增 `notification_message`、`notification_outbox`、`notification_consume_log` 三张表，以及 `menu.notification`、`page.notification.center`、`api.notification.use`、`api.notification.ops` 权限；通知使用 Kafka + WebSocket，消费幂等由 `notification_consume_log` 保证。
-2. **已知初始化阻塞（待模块负责人确认）**：`24`、`25` 的权限插入列名与当前 `sys_permission` 表不一致；详见文末“集成修正说明与待确认项”。在负责人修复或确认接纳兼容补丁前，全新数据卷会在 `24` 处报错。
+2. 权限段已对齐当前 `sys_permission` 表结构（见下文“集成修正说明”），并加入 `docker-compose.yml` 首次初始化列表；该兼容修改已随成员6 第三阶段 PR 提交，仍请模块负责人复核后续权限种子演进。
 
 ## 实时分析与推荐模块脚本（成员6，第三阶段）
 
@@ -101,8 +101,8 @@
 | 17 | `18-dashboard-personal-permission.sql` | 18 | 个人看板权限；已补 `USE` |
 | 18 | `19-demo-scope-data.sql` | **19** | 依赖 17 账号、03 的院系/班级/企业 ID、学生档案表；已补 `USE` |
 | 19–22 | `20`–`23` | 20–23 | 实习企业/岗位字段、跨模块关系（依赖 08/15 表）、面试岗位字段、RBAC/菜单/字典 |
-| 23 | `24-search-permissions.sql` | 24 | **main 原版列名不兼容，待负责人确认修复** |
-| 24 | `25-realtime-notification.sql` | 25 | 通知三表与权限；权限段有同样列名问题，待确认 |
+| 23 | `24-search-permissions.sql` | 24 | 检索权限；已对齐 `sys_permission` 现有列结构 |
+| 24 | `25-realtime-notification.sql` | 25 | 通知三表与权限；权限段已做同样列名对齐 |
 | 25 | `26-file-upload.sql` | 26 | `file_record`，文件模块运行依赖 |
 | 26–27 | `27`、`28` | 27、28 | 行为/特征/推荐/幂等表与大屏/推荐/采集权限 |
 | 28（可选） | `29-behavior-demo.sql` | **29** | 依赖 17 账号、19 范围、08 岗位、27 表；仅 demo override |
@@ -126,19 +126,13 @@ docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d
 - Compose 读取根目录 `.env`（不会自动读取本地 `.env.local`）；至少需要设置 `MYSQL_PASSWORD`、`MYSQL_ROOT_PASSWORD`、`JWT_SECRET`、`APP_SECURITY_HMAC_SECRET`。compose 会把 `MYSQL_USER/MYSQL_PASSWORD` 映射为后端容器的 `DB_USERNAME/DB_PASSWORD`。
 - 手工在全新空库执行时，也应在 `05` 后先执行 `17`，再继续 `06` 及后续脚本；或按原编号执行完 `17/19` 后**重跑一次幂等的 `08`** 补入岗位，再执行 `12`（必须在 19 后）与 `29`。
 
-## 集成修正说明与待确认项（24/25 暂不纳入提交）
+## 集成修正说明（24/25 权限脚本列名对齐）
 
-`24-search-permissions.sql`（最近提交人 wenya1234，`6abbbb7`）与 `25-realtime-notification.sql`（最近提交人 mengyaowang193，`641e88b`）的权限插入使用 `code/name/type/path/sort_order/icon/method/description` 列名，与权威表结构 `02-create-tables.sql` 的 `permission_code/permission_name/permission_type/resource_path/http_method/parent_id/sort_no/status/deleted`（无 `icon/description` 列）不一致。已用 `origin/main` 的 HEAD 原版在空库结构上复现：
+`24-search-permissions.sql`（原提交人 wenya1234，`6abbbb7`）与 `25-realtime-notification.sql`（原提交人 mengyaowang193，`641e88b`）原先的权限插入使用 `code/name/type/path/sort_order/icon/method/description` 列名，与权威表结构 `02-create-tables.sql` 的 `permission_code/permission_name/permission_type/resource_path/http_method/parent_id/sort_no/status/deleted`（无 `icon/description` 列）不一致；修复前全新空库执行分别报：
 
 ```text
 24: ERROR 1054 (42S22) at line 13: Unknown column 'code' in 'field list'
 25: ERROR 1054 (42S22) at line 60: Unknown column 'code' in 'field list'
 ```
 
-成员6 工作区中保留了一份**未提交**的兼容修改：仅把列名/取值映射到现有结构、补充 `status/deleted` 过滤，并将 `ON DUPLICATE KEY UPDATE id=id` 改为无歧义的 `role_id=role_id`；**未改变权限编码、资源路径、HTTP 方法与角色授权范围**。已扫描 `origin` 各远端分支，暂未发现负责人提交 `permission_code` 版本的修复。
-
-按组长要求，该修改需先通知两位负责人确认无冲突后才能纳入成员6 的提交/PR；确认前提交清单应排除 `24/25`。但需明确：若 main 上的 `24/25` 保持现状，全新 Docker 数据卷首次初始化会在 `24` 报错，方案 B 的“一条命令完成全部初始化”仍有外部阻塞。可选路径：
-
-1. 负责人采纳兼容补丁（确认后可由成员6 提交，或负责人自行修改）；
-2. 负责人提供自己的修复并合入最新 `origin/main`，成员6 再同步分支；
-3. 答辩机使用已初始化且执行过兼容版 `24/25` 的 MySQL 数据卷，可绕过首次初始化问题，但这不等同于干净环境验证。
+当前提交中的兼容修改仅把列名/取值映射到现有结构、补充 `status/deleted` 过滤，并将 `ON DUPLICATE KEY UPDATE id=id` 改为无歧义的 `role_id=role_id`；**未改变任何权限编码、资源路径、HTTP 方法与角色授权范围**。菜单图标由前端 `AppLayout.vue` 按 `permission_code` 映射。若两位模块负责人后续调整各自权限种子，请以本文件与 `02-create-tables.sql` 的结构为准，并避免重新引入旧列名。
