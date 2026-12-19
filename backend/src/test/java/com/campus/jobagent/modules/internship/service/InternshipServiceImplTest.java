@@ -31,6 +31,7 @@ import com.campus.jobagent.modules.job.entity.JobPost;
 import com.campus.jobagent.modules.job.enums.JobStatus;
 import com.campus.jobagent.modules.job.mapper.CompanyRefMapper;
 import com.campus.jobagent.modules.job.mapper.JobPostMapper;
+import com.campus.jobagent.modules.notification.service.NotificationService;
 import com.campus.jobagent.modules.user.entity.SysUser;
 import com.campus.jobagent.modules.user.mapper.CompanyUserMapper;
 import com.campus.jobagent.modules.user.mapper.StudentProfileMapper;
@@ -81,6 +82,7 @@ class InternshipServiceImplTest {
     private CompanyRefMapper companyRefMapper;
     private JobPostMapper jobPostMapper;
     private CompanyUserMapper companyUserMapper;
+    private NotificationService notificationService;
     private InternshipServiceImpl service;
 
     private static final JwtPrincipal STUDENT =
@@ -114,6 +116,7 @@ class InternshipServiceImplTest {
         companyRefMapper = Mockito.mock(CompanyRefMapper.class);
         jobPostMapper = Mockito.mock(JobPostMapper.class);
         companyUserMapper = Mockito.mock(CompanyUserMapper.class);
+        notificationService = Mockito.mock(NotificationService.class);
         service = new InternshipServiceImpl(
                 applicationMapper,
                 definitionMapper,
@@ -129,7 +132,8 @@ class InternshipServiceImplTest {
                 dataScopeService,
                 companyRefMapper,
                 jobPostMapper,
-                companyUserMapper);
+                companyUserMapper,
+                notificationService);
     }
 
     private static InternshipApplication application(InternshipStatus status) {
@@ -402,6 +406,8 @@ class InternshipServiceImplTest {
         verify(applicationMapper).updateById(captor.capture());
         assertEquals(2L, captor.getValue().getMentorId());
         assertEquals("演示企业HR", captor.getValue().getMentorName());
+        verify(notificationService).create(1L, "INTERNSHIP_APPROVAL", "实习审批进度更新",
+                "当前审批节点已通过，流程进入下一节点。", "INTERNSHIP", 1L);
     }
 
     @Test

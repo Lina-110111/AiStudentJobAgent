@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
+  Bell,
   ChatDotRound,
   DataLine,
   Document,
@@ -20,12 +21,17 @@ import { ElContainer, ElMain } from 'element-plus'
 
 import AppHeader from '@/components/layout/AppHeader.vue'
 import AppSidebar, { type AppMenuItem } from '@/components/layout/AppSidebar.vue'
+import { useNotificationSocket } from '@/composables/useNotificationSocket'
 import { useAuthStore } from '@/stores/auth'
 import type { MenuNode } from '@/types/auth'
 
 const router = useRouter()
 const authStore = useAuthStore()
+const notificationSocket = useNotificationSocket()
 const collapsed = ref(false)
+
+onMounted(() => void notificationSocket.connect())
+onBeforeUnmount(() => notificationSocket.disconnect())
 
 const menuIcons: Record<string, typeof HomeFilled> = {
   'menu.home': HomeFilled,
@@ -36,6 +42,7 @@ const menuIcons: Record<string, typeof HomeFilled> = {
   'menu.policy': Document,
   'menu.dashboard': DataLine,
   'menu.search': Search,
+  'menu.notification': Bell,
   'menu.auth': Lock,
   'menu.system': Setting
 }
@@ -60,6 +67,7 @@ const pageIcons: Record<string, typeof HomeFilled> = {
   'page.policy.qa': ChatDotRound,
   'page.policy.management': Setting,
   'page.search': Search,
+  'page.notification.center': Bell,
   'page.dashboard.employment': DataLine
 }
 
@@ -107,6 +115,7 @@ function openProfile() {
 }
 
 async function handleLogout() {
+  notificationSocket.disconnect()
   try {
     await authStore.logout()
   } finally {

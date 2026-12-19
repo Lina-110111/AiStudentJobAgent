@@ -4,6 +4,7 @@ import { useAuthStore } from '@/stores/auth'
 import { internshipRoutes } from './internshipRoutes'
 import { interviewRoutes } from './interviewRoutes'
 import { jobRoutes } from './jobRoutes'
+import { notificationRoutes } from './notificationRoutes'
 import { resumeRoutes } from './resumeRoutes'
 import { searchRoutes } from './searchRoutes'
 
@@ -57,6 +58,7 @@ const routes: RouteRecordRaw[] = [
       ...internshipRoutes,
       ...interviewRoutes,
       ...searchRoutes,
+      ...notificationRoutes,
       {
         path: 'admin/users',
         name: 'user-management',

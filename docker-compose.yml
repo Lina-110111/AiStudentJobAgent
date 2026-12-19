@@ -38,6 +38,7 @@ services:
       - ./deploy/sql/22-interview-job.sql:/docker-entrypoint-initdb.d/22-interview-job.sql:ro
       - ./deploy/sql/23-rbac-admin-menu-dictionary.sql:/docker-entrypoint-initdb.d/23-rbac-admin-menu-dictionary.sql:ro
       - ./deploy/sql/24-search-permissions.sql:/docker-entrypoint-initdb.d/24-search-permissions.sql:ro
+      - ./deploy/sql/25-realtime-notification.sql:/docker-entrypoint-initdb.d/25-realtime-notification.sql:ro
     healthcheck:
       test:
         - CMD-SHELL
@@ -74,6 +75,42 @@ services:
     networks:
       - jobagent_net
 
+  kafka:
+    image: apache/kafka:3.8.1
+    restart: unless-stopped
+    hostname: kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://:29092,CONTROLLER://:9093,EXTERNAL://:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,EXTERNAL://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      TZ: Asia/Shanghai
+    ports:
+      - "9092:9092"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - /opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:9092 --list >/dev/null
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 30s
+    networks:
+      - jobagent_net
+
   backend:
     build:
       context: ./backend
@@ -87,6 +124,9 @@ services:
       DB_USERNAME: ${MYSQL_USER:-jobagent}
       DB_PASSWORD: ${MYSQL_PASSWORD:?请在未提交的 .env 中设置 MYSQL_PASSWORD}
       ES_URIS: http://elasticsearch:9200
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_NOTIFICATION_TOPIC: ${KAFKA_NOTIFICATION_TOPIC:-jobagent.notification}
+      INSTANCE_ID: ${INSTANCE_ID:-backend-1}
       JWT_SECRET: ${JWT_SECRET:?请在未提交的 .env 中设置 JWT_SECRET}
       JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-720}
       JWT_ISSUER: ${JWT_ISSUER:-ai-student-job-agent}
@@ -102,8 +142,8 @@ services:
       APP_UPLOAD_RESUME_DIR: /app/uploads/resume
       LOGGING_FILE_NAME: /app/logs/backend.log
       JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=75.0}
-    expose:
-      - "8080"
+    ports:
+      - "${BACKEND_HOST_PORT:-8080}:8080"
     volumes:
       - resume_uploads:/app/uploads/resume
       - backend_logs:/app/logs
@@ -111,6 +151,8 @@ services:
       mysql:
         condition: service_healthy
       elasticsearch:
+        condition: service_healthy
+      kafka:
         condition: service_healthy
     healthcheck:
       test:
@@ -150,6 +192,7 @@ volumes:
   resume_uploads:
   backend_logs:
   es_data:
+  kafka_data:
 
 networks:
   jobagent_net:

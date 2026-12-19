@@ -29,6 +29,7 @@ import com.campus.jobagent.modules.interview.vo.SessionListItemView;
 import com.campus.jobagent.modules.interview.vo.SessionView;
 import com.campus.jobagent.modules.job.service.JobReferenceQueryService;
 import com.campus.jobagent.modules.job.vo.JobReferenceView;
+import com.campus.jobagent.modules.notification.service.NotificationService;
 import com.campus.jobagent.security.JwtPrincipal;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -69,13 +70,16 @@ public class InterviewServiceImpl implements InterviewService {
 
     private final JobReferenceQueryService jobReferenceQueryService;
 
+    private final NotificationService notificationService;
+
     public InterviewServiceImpl(InterviewSessionMapper sessionMapper,
                                 InterviewQuestionMapper questionMapper,
                                 InterviewAnswerMapper answerMapper,
                                 InterviewEvaluationMapper evaluationMapper,
                                 InterviewQuestionGenerator questionGenerator,
                                 InterviewEvaluator evaluator,
-                                JobReferenceQueryService jobReferenceQueryService) {
+                                JobReferenceQueryService jobReferenceQueryService,
+                                NotificationService notificationService) {
         this.sessionMapper = sessionMapper;
         this.questionMapper = questionMapper;
         this.answerMapper = answerMapper;
@@ -83,6 +87,7 @@ public class InterviewServiceImpl implements InterviewService {
         this.questionGenerator = questionGenerator;
         this.evaluator = evaluator;
         this.jobReferenceQueryService = jobReferenceQueryService;
+        this.notificationService = notificationService;
     }
 
     @Override
@@ -382,10 +387,15 @@ public class InterviewServiceImpl implements InterviewService {
         Long evaluatedTotal = evaluationMapper.selectCount(
                 Wrappers.<InterviewEvaluation>lambdaQuery()
                         .eq(InterviewEvaluation::getSessionId, session.getId()));
-        if (questionTotal.equals(answeredTotal) && questionTotal.equals(evaluatedTotal)) {
+        if (session.getStatus() != InterviewStatus.FINISHED
+                && questionTotal.equals(answeredTotal) && questionTotal.equals(evaluatedTotal)) {
             session.setStatus(InterviewStatus.FINISHED);
             session.setFinishedAt(LocalDateTime.now());
             sessionMapper.updateById(session);
+            String position = StringUtils.hasText(session.getPosition()) ? session.getPosition() : "自主训练";
+            notificationService.create(session.getUserId(), "INTERVIEW_FINISHED",
+                    "AI 面试训练已完成", position + "的评分报告已生成，请查看详细反馈。",
+                    "INTERVIEW", session.getId());
         }
     }
 

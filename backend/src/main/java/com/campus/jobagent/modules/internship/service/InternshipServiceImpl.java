@@ -47,6 +47,7 @@ import com.campus.jobagent.modules.job.entity.JobPost;
 import com.campus.jobagent.modules.job.enums.JobStatus;
 import com.campus.jobagent.modules.job.mapper.CompanyRefMapper;
 import com.campus.jobagent.modules.job.mapper.JobPostMapper;
+import com.campus.jobagent.modules.notification.service.NotificationService;
 import com.campus.jobagent.modules.user.entity.StudentProfile;
 import com.campus.jobagent.modules.user.entity.SysUser;
 import com.campus.jobagent.modules.user.enums.RoleCode;
@@ -123,6 +124,8 @@ public class InternshipServiceImpl implements InternshipService {
 
     private final CompanyUserMapper companyUserMapper;
 
+    private final NotificationService notificationService;
+
     @Value("${app.internship.evaluation-weight.company:0.5}")
     private BigDecimal weightCompany = new BigDecimal("0.5");
 
@@ -147,7 +150,8 @@ public class InternshipServiceImpl implements InternshipService {
             DataScopeService dataScopeService,
             CompanyRefMapper companyRefMapper,
             JobPostMapper jobPostMapper,
-            CompanyUserMapper companyUserMapper) {
+            CompanyUserMapper companyUserMapper,
+            NotificationService notificationService) {
         this.applicationMapper = applicationMapper;
         this.definitionMapper = definitionMapper;
         this.instanceMapper = instanceMapper;
@@ -163,6 +167,7 @@ public class InternshipServiceImpl implements InternshipService {
         this.companyRefMapper = companyRefMapper;
         this.jobPostMapper = jobPostMapper;
         this.companyUserMapper = companyUserMapper;
+        this.notificationService = notificationService;
     }
 
     @Override
@@ -375,6 +380,11 @@ public class InternshipServiceImpl implements InternshipService {
         }
         record(instance.getId(), node.getNodeCode(), principal.userId(), ApprovalAction.APPROVE,
                 textOrNull(request == null ? null : request.comment()));
+        boolean finalApproval = !StringUtils.hasText(nextCode) || NODE_END.equals(nextCode);
+        notificationService.create(application.getStudentId(), "INTERNSHIP_APPROVAL",
+                finalApproval ? "实习审批已通过" : "实习审批进度更新",
+                finalApproval ? "你的实习申请已完成全部审批。" : "当前审批节点已通过，流程进入下一节点。",
+                "INTERNSHIP", application.getId());
         return toActionResult(reload(application.getId()), loadInstance(application.getId()));
     }
 
@@ -398,6 +408,8 @@ public class InternshipServiceImpl implements InternshipService {
         }
         updateStatus(application, InternshipStatus.RETURNED, InternshipStatus.IN_REVIEW);
         record(instance.getId(), node.getNodeCode(), principal.userId(), ApprovalAction.RETURN, comment);
+        notificationService.create(application.getStudentId(), "INTERNSHIP_RETURNED",
+                "实习申请已退回", "审批意见：" + comment, "INTERNSHIP", application.getId());
         return toActionResult(reload(application.getId()), loadInstance(application.getId()));
     }
 
@@ -423,6 +435,8 @@ public class InternshipServiceImpl implements InternshipService {
         }
         updateStatus(application, InternshipStatus.REJECTED, InternshipStatus.IN_REVIEW);
         record(instance.getId(), node.getNodeCode(), principal.userId(), ApprovalAction.REJECT, comment);
+        notificationService.create(application.getStudentId(), "INTERNSHIP_REJECTED",
+                "实习申请已驳回", "审批意见：" + comment, "INTERNSHIP", application.getId());
         return toActionResult(reload(application.getId()), loadInstance(application.getId()));
     }
 
@@ -443,6 +457,9 @@ public class InternshipServiceImpl implements InternshipService {
             throw new BizException(ResultCode.FORBIDDEN, "无权结束该实习");
         }
         updateStatus(application, InternshipStatus.COMPLETED, InternshipStatus.PASSED);
+        notificationService.create(application.getStudentId(), "INTERNSHIP_COMPLETED",
+                "实习已结束", "你的实习流程已办结，可查看三方评价。",
+                "INTERNSHIP", application.getId());
         return toActionResult(reload(application.getId()), loadInstance(application.getId()));
     }
 
