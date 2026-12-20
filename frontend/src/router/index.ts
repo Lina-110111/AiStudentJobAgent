@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 
 import { useAuthStore } from '@/stores/auth'
+import { auditRoutes } from './auditRoutes'
 import { internshipRoutes } from './internshipRoutes'
 import { interviewRoutes } from './interviewRoutes'
 import { jobRoutes } from './jobRoutes'
@@ -77,6 +78,7 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/system/DictionaryManagementView.vue'),
         meta: { title: '数据字典管理', permission: 'page.system.dictionary' }
       },
+      ...auditRoutes,
       {
         path: 'policies',
         name: 'policy-center',

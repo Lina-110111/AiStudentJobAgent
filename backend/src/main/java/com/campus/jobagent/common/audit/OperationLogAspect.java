@@ -1,5 +1,6 @@
 package com.campus.jobagent.common.audit;
 
+import com.campus.jobagent.common.logging.TraceIdFilter;
 import com.campus.jobagent.modules.auth.service.AuthAuditService;
 import com.campus.jobagent.security.JwtPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
@@ -127,6 +128,11 @@ public class OperationLogAspect {
             targetId = 0L;
         }
         details.put("targetIdKnown", targetIdKnown);
+        // 把请求的 traceId 一起落进 detail：日志中心里点一下就能对上运行日志 / ELK
+        String currentTraceId = MDC.get(TraceIdFilter.TRACE_ID);
+        if (StringUtils.hasText(currentTraceId)) {
+            details.put("traceId", currentTraceId);
+        }
         String targetType = StringUtils.hasText(operationLog.targetType())
                 ? operationLog.targetType()
                 : operationLog.module();
