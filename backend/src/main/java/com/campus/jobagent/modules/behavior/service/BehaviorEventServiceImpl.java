@@ -10,7 +10,10 @@ import com.campus.jobagent.modules.behavior.vo.BehaviorEventAcceptView;
 import com.campus.jobagent.modules.behavior.vo.UserFeatureView;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -35,6 +38,7 @@ public class BehaviorEventServiceImpl implements BehaviorEventService {
             throw new IllegalArgumentException("userId 不能为空");
         }
         List<BehaviorEventRequest> events = request.getEvents();
+        List<BehaviorEventMessage> messagesToPublish = new ArrayList<>();
         int accepted = 0;
         int duplicated = 0;
         for (BehaviorEventRequest item : events) {
@@ -55,8 +59,8 @@ public class BehaviorEventServiceImpl implements BehaviorEventService {
                     trimTo(item.getMetadata(), 1000));
             if (affected > 0) {
                 accepted++;
-                // 事件先落库，再投递 Kafka 做实时特征计算；发送失败时发布器会本地降级。
-                eventPublisher.publish(new BehaviorEventMessage(
+                // 仅收集消息；待数据库事务提交后再投递 Kafka，避免回滚后特征已被消费。
+                messagesToPublish.add(new BehaviorEventMessage(
                         eventId,
                         userId,
                         eventType,
@@ -70,6 +74,7 @@ public class BehaviorEventServiceImpl implements BehaviorEventService {
                 duplicated++;
             }
         }
+        publishAfterCommit(messagesToPublish);
         return new BehaviorEventAcceptView(events.size(), accepted, duplicated);
     }
 
@@ -154,6 +159,24 @@ public class BehaviorEventServiceImpl implements BehaviorEventService {
                         row.getEventCount(),
                         row.getLastEventTime()))
                 .toList();
+    }
+
+    private void publishAfterCommit(List<BehaviorEventMessage> messages) {
+        if (messages.isEmpty()) {
+            return;
+        }
+        List<BehaviorEventMessage> snapshot = List.copyOf(messages);
+        if (!TransactionSynchronizationManager.isSynchronizationActive()
+                || !TransactionSynchronizationManager.isActualTransactionActive()) {
+            snapshot.forEach(eventPublisher::publish);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                snapshot.forEach(eventPublisher::publish);
+            }
+        });
     }
 
     private String resolveTargetType(String eventType, String targetType) {

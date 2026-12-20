@@ -15,7 +15,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 app \
     && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin app \
-    && mkdir -p /app/uploads/resume /app/logs \
+    && mkdir -p /app/uploads/resume /app/uploads/file /app/logs \
     && chown -R 10001:10001 /app
 
 WORKDIR /app
@@ -23,6 +23,7 @@ WORKDIR /app
 COPY --from=build --chown=10001:10001 /workspace/target/ai-student-job-agent.jar /app/app.jar
 
 ENV APP_UPLOAD_RESUME_DIR=/app/uploads/resume
+ENV APP_UPLOAD_FILE_DIR=/app/uploads/file
 ENV LOGGING_FILE_NAME=/app/logs/backend.log
 
 EXPOSE 8080

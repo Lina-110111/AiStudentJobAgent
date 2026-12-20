@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.mock.web.MockMultipartFile;
 
 import java.io.IOException;
@@ -31,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -47,12 +49,13 @@ class FileServiceImplTest {
     Path tempDir;
 
     private Map<String, FileRecord> table;
+    private FileRecordMapper mapper;
     private FileServiceImpl fileService;
 
     @BeforeEach
     void setUp() {
         table = new LinkedHashMap<>();
-        FileRecordMapper mapper = mock(FileRecordMapper.class);
+        mapper = mock(FileRecordMapper.class);
 
         // selectOne(Wrapper)：从 wrapper 的绑定参数里取出 file_hash 值做精确匹配
         when(mapper.selectOne(any())).thenAnswer(inv -> {
@@ -130,6 +133,41 @@ class FileServiceImplTest {
         assertThat(second.url()).isEqualTo("/api/v1/files/" + second.fileId() + "/content");
         assertThat(second.uploadedChunks()).containsExactly(0);
         assertThat(table).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("多实例并发完成相同内容：唯一键冲突后复用已落库记录")
+    void shouldConvergeWhenConcurrentInsertHitsUniqueKey() {
+        byte[] content = randomBytes(1024);
+        String hash = sha256(content);
+        ChunkInitView init = init(content.length, hash, CHUNK_SIZE);
+        fileService.uploadChunk(init.uploadId(), 0, multipart(content), md5(content));
+
+        FileRecord concurrent = new FileRecord();
+        concurrent.setId(7L);
+        concurrent.setFileHash(hash);
+        concurrent.setFileName("并发上传.pdf");
+        concurrent.setFileSize((long) content.length);
+        concurrent.setContentType("application/pdf");
+        concurrent.setExtension("pdf");
+        concurrent.setStoragePath(hash.substring(0, 2) + "/" + hash + ".pdf");
+        concurrent.setRefCount(1);
+
+        // 初始化与合并前查询都未命中；另一个实例在插入前抢先提交，本实例插入触发唯一键冲突。
+        boolean[] insertAttempted = {false};
+        doAnswer(inv -> insertAttempted[0] ? concurrent : null)
+                .when(mapper).selectOne(any());
+        doAnswer(inv -> {
+            insertAttempted[0] = true;
+            throw new DuplicateKeyException("uk_file_hash");
+        }).when(mapper).insert(any(FileRecord.class));
+
+        FileRecordView view = fileService.completeChunk(init.uploadId(), hash);
+
+        assertThat(view.instant()).isTrue();
+        assertThat(view.fileId()).isEqualTo(7L);
+        verify(mapper).update(any(), any());
+        assertThat(Files.exists(tempDir.resolve(".chunks").resolve(init.uploadId()))).isFalse();
     }
 
     @Test

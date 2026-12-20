@@ -9,6 +9,9 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.concurrent.TimeUnit;
 
@@ -18,6 +21,7 @@ import java.util.concurrent.TimeUnit;
  * 当 Kafka 不可用或发送超时时，降级为当前实例直接调用
  * {@link BehaviorFeatureProcessor}；处理器以 event_id 幂等，
  * 因此即使 Kafka 迟到的投递与降级同时发生，特征权重也不会重复累加。
+ * 本地降级使用独立的 REQUIRES_NEW 事务，避免在事务提交后回调中复用已完成的事务资源。
  */
 @Component
 public class BehaviorEventPublisher {
@@ -27,6 +31,7 @@ public class BehaviorEventPublisher {
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final ObjectMapper objectMapper;
     private final BehaviorFeatureProcessor processor;
+    private final TransactionTemplate fallbackTransaction;
     private final String topic;
     private final long sendTimeoutMs;
 
@@ -34,11 +39,14 @@ public class BehaviorEventPublisher {
             @Qualifier("behaviorKafkaTemplate") KafkaTemplate<String, String> kafkaTemplate,
             ObjectMapper objectMapper,
             BehaviorFeatureProcessor processor,
+            PlatformTransactionManager transactionManager,
             @Value("${app.behavior.kafka.topic:jobagent.behavior-event}") String topic,
             @Value("${app.behavior.kafka.send-timeout-ms:3000}") long sendTimeoutMs) {
         this.kafkaTemplate = kafkaTemplate;
         this.objectMapper = objectMapper;
         this.processor = processor;
+        this.fallbackTransaction = new TransactionTemplate(transactionManager);
+        this.fallbackTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.topic = topic;
         this.sendTimeoutMs = sendTimeoutMs;
     }
@@ -49,7 +57,7 @@ public class BehaviorEventPublisher {
             payload = objectMapper.writeValueAsString(message);
         } catch (JsonProcessingException ex) {
             log.warn("行为事件序列化失败，改用本地特征计算: eventId={}", message.eventId());
-            processor.process(message, "local-serialize-fallback");
+            processLocally(message, "local-serialize-fallback");
             return;
         }
 
@@ -60,14 +68,19 @@ public class BehaviorEventPublisher {
                         if (error != null) {
                             log.warn("行为事件投递 Kafka 失败/超时，降级本地计算: eventId={}, err={}",
                                     message.eventId(), rootMessage(error));
-                            processor.process(message, "local-send-fallback");
+                            processLocally(message, "local-send-fallback");
                         }
                     });
         } catch (Exception ex) {
             log.warn("行为事件提交 Kafka 异常，降级本地计算: eventId={}, err={}",
                     message.eventId(), ex.getMessage());
-            processor.process(message, "local-submit-fallback");
+            processLocally(message, "local-submit-fallback");
         }
+    }
+
+    private void processLocally(BehaviorEventMessage message, String consumerName) {
+        fallbackTransaction.executeWithoutResult(status ->
+                processor.process(message, consumerName));
     }
 
     private String rootMessage(Throwable error) {

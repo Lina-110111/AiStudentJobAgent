@@ -26,6 +26,7 @@ import com.campus.jobagent.modules.job.mapper.JobApplicationMapper;
 import com.campus.jobagent.modules.job.mapper.JobMatchRecordMapper;
 import com.campus.jobagent.modules.job.mapper.JobPostMapper;
 import com.campus.jobagent.modules.job.vo.CompanyOption;
+import com.campus.jobagent.modules.job.vo.CompanyOptionCache;
 import com.campus.jobagent.modules.job.vo.JobApplicationView;
 import com.campus.jobagent.modules.job.vo.JobMatchView;
 import com.campus.jobagent.modules.job.vo.JobPostView;
@@ -191,11 +192,11 @@ public class JobServiceImpl implements JobService {
 
     @Override
     @Transactional(readOnly = true)
-    @SuppressWarnings("unchecked")
     public List<CompanyOption> listCompanies() {
-        List<CompanyOption> cached = cacheService.get(RedisCacheKeys.jobCompanies(), List.class);
+        CompanyOptionCache cached = cacheService.get(
+                RedisCacheKeys.jobCompanies(), CompanyOptionCache.class);
         if (cached != null) {
-            return cached;
+            return cached.companies();
         }
         List<CompanyOption> loaded = companyRefMapper.selectList(Wrappers.<CompanyRef>lambdaQuery()
                         .eq(CompanyRef::getStatus, 1)
@@ -203,7 +204,8 @@ public class JobServiceImpl implements JobService {
                 .stream()
                 .map(company -> new CompanyOption(company.getId(), company.getCompanyName()))
                 .toList();
-        cacheService.put(RedisCacheKeys.jobCompanies(), loaded, COMPANIES_TTL);
+        cacheService.put(
+                RedisCacheKeys.jobCompanies(), new CompanyOptionCache(loaded), COMPANIES_TTL);
         return loaded;
     }
 
