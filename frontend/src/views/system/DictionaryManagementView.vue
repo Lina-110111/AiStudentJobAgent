@@ -1,6 +1,22 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  ElDrawer,
+  ElForm,
+  ElFormItem,
+  ElInput,
+  ElInputNumber,
+  ElLoading,
+  ElMessage,
+  ElMessageBox,
+  ElOption,
+  ElPagination,
+  ElSelect,
+  ElSwitch,
+  ElTable,
+  ElTableColumn,
+  ElTag
+} from 'element-plus'
 
 import { dictionariesApi } from '@/api/dictionaries'
 import AppButton from '@/components/common/AppButton.vue'
@@ -14,6 +30,7 @@ import type {
   DictionaryTypeRow
 } from '@/types/dictionary'
 
+const vLoading = ElLoading.directive
 const loading = ref(false)
 const rows = ref<DictionaryTypeRow[]>([])
 const total = ref(0)
