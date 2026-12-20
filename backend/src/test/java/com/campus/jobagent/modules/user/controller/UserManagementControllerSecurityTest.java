@@ -12,6 +12,7 @@ import com.campus.jobagent.modules.user.vo.PasswordResetResultView;
 import com.campus.jobagent.security.JwtAuthenticationFilter;
 import com.campus.jobagent.security.JwtPrincipal;
 import com.campus.jobagent.security.JwtTokenProvider;
+import com.campus.jobagent.security.LoginSessionValidator;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -38,6 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({
         SecurityConfig.class,
         JwtAuthenticationFilter.class,
+        LoginSessionValidator.class,
         JwtTokenProvider.class
 })
 class UserManagementControllerSecurityTest {

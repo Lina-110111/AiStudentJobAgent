@@ -6,9 +6,11 @@ import com.campus.jobagent.modules.notification.service.NotificationService;
 import com.campus.jobagent.modules.notification.vo.NotificationOpsStatusView;
 import com.campus.jobagent.modules.notification.vo.NotificationView;
 import com.campus.jobagent.modules.notification.vo.WebSocketTicketView;
+import com.campus.jobagent.modules.notification.websocket.ticket.WebSocketTicketPurpose;
+import com.campus.jobagent.modules.notification.websocket.ticket.WebSocketTicketService;
 import com.campus.jobagent.security.JwtPrincipal;
-import com.campus.jobagent.security.JwtTokenProvider;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,17 +27,20 @@ import java.util.Map;
 public class NotificationController {
 
     private final NotificationService notificationService;
-    private final JwtTokenProvider tokenProvider;
+    private final WebSocketTicketService ticketService;
 
-    public NotificationController(NotificationService notificationService, JwtTokenProvider tokenProvider) {
+    public NotificationController(
+            NotificationService notificationService,
+            WebSocketTicketService ticketService) {
         this.notificationService = notificationService;
-        this.tokenProvider = tokenProvider;
+        this.ticketService = ticketService;
     }
 
     @PostMapping("/ws-ticket")
-    public Result<WebSocketTicketView> webSocketTicket(@AuthenticationPrincipal JwtPrincipal principal) {
-        return Result.ok(new WebSocketTicketView(tokenProvider.generateWebSocketTicket(principal),
-                60, "/ws/notifications"));
+    public Result<WebSocketTicketView> webSocketTicket(Authentication authentication) {
+        return Result.ok(ticketService.issue(
+                authentication,
+                WebSocketTicketPurpose.NOTIFICATION));
     }
 
     @GetMapping("/page")

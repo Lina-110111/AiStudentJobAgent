@@ -12,6 +12,7 @@ import com.campus.jobagent.modules.user.service.UserQueryService;
 import com.campus.jobagent.security.JwtAuthenticationFilter;
 import com.campus.jobagent.security.JwtPrincipal;
 import com.campus.jobagent.security.JwtTokenProvider;
+import com.campus.jobagent.security.LoginSessionValidator;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.Test;
@@ -36,6 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({
         SecurityConfig.class,
         JwtAuthenticationFilter.class,
+        LoginSessionValidator.class,
         JwtTokenProvider.class
 })
 class RolePermissionControllerSecurityTest {

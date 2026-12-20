@@ -1,9 +1,17 @@
 package com.campus.jobagent.modules.notification.websocket;
 
+import com.campus.jobagent.modules.auth.config.AuthSecurityProperties;
+import com.campus.jobagent.modules.auth.security.HmacSha256Service;
 import com.campus.jobagent.modules.notification.config.NotificationRealtimeConfig;
 import com.campus.jobagent.modules.notification.service.NotificationService;
-import com.campus.jobagent.security.JwtPrincipal;
+import com.campus.jobagent.modules.notification.websocket.ticket.WebSocketTicketPurpose;
+import com.campus.jobagent.modules.notification.websocket.ticket.WebSocketTicketRecord;
+import com.campus.jobagent.modules.notification.websocket.ticket.WebSocketTicketService;
+import com.campus.jobagent.modules.notification.websocket.ticket.WebSocketTicketStore;
+import com.campus.jobagent.modules.notification.websocket.ticket.WebSocketTicketUnavailableException;
+import com.campus.jobagent.security.AuthenticatedLoginSession;
 import com.campus.jobagent.security.JwtTokenProvider;
+import com.campus.jobagent.security.LoginSessionValidator;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,6 +40,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -40,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
 
 /** 独立 Tomcat 与 Java WebSocket 客户端验证真实 HTTP Upgrade，而非 HTTP 200 或 mock 协议。 */
@@ -49,29 +59,48 @@ import static org.mockito.Mockito.verify;
                 NotificationRealtimeConfig.class,
                 NotificationWebSocketHandler.class,
                 NotificationWebSocketHandshakeInterceptor.class,
-                NotificationWebSocketRegistry.class
+                NotificationWebSocketRegistry.class,
+                NotificationWebSocketSessionGuard.class
         },
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class NotificationWebSocketIntegrationTest {
 
-    private static final JwtPrincipal STUDENT =
-            new JwtPrincipal(7L, "student", "STUDENT", List.of("STUDENT"), "access-jti");
+    private static final String JTI_HASH = "b".repeat(64);
+    private static final AuthenticatedLoginSession STUDENT =
+            new AuthenticatedLoginSession(
+                    11L,
+                    7L,
+                    "student",
+                    JTI_HASH,
+                    "STUDENT",
+                    List.of("STUDENT"),
+                    List.of("api.notification.use"));
 
     @LocalServerPort
     private int port;
     @Autowired
     private JwtTokenProvider tokenProvider;
     @Autowired
+    private WebSocketTicketService ticketService;
+    @Autowired
+    private LoginSessionValidator loginSessionValidator;
+    @Autowired
+    private InMemoryWebSocketTicketStore ticketStore;
+    @Autowired
     private NotificationService notificationService;
 
     @BeforeEach
     void resetService() {
         reset(notificationService);
+        reset(loginSessionValidator);
+        when(loginSessionValidator.validate(7L, JTI_HASH))
+                .thenReturn(java.util.Optional.of(STUDENT));
+        ticketStore.setUnavailable(false);
     }
 
     @Test
     void realUpgradeSupportsConnectedPingPongAndClientAcknowledgement() throws Exception {
-        String ticket = tokenProvider.generateWebSocketTicket(STUDENT);
+        String ticket = issueTicket(WebSocketTicketPurpose.NOTIFICATION);
         MessageListener listener = new MessageListener();
         WebSocket webSocket = open(ticket, listener).join();
         try {
@@ -104,6 +133,62 @@ class NotificationWebSocketIntegrationTest {
         WebSocketHandshakeException handshakeException =
                 assertInstanceOf(WebSocketHandshakeException.class, exception.getCause());
         assertEquals(401, handshakeException.getResponse().statusCode());
+    }
+
+    @Test
+    void ticketCanOnlyBeUsedForOneWebSocketHandshake() throws Exception {
+        String ticket = issueTicket(WebSocketTicketPurpose.NOTIFICATION);
+        WebSocket first = open(ticket, new MessageListener()).join();
+        first.sendClose(WebSocket.NORMAL_CLOSURE, "done").join();
+
+        WebSocketHandshakeException replay = replayException(ticket);
+        assertEquals(401, replay.getResponse().statusCode());
+    }
+
+    @Test
+    void revokedLoginSessionIsRejectedDuringHandshake() {
+        String ticket = issueTicket(WebSocketTicketPurpose.NOTIFICATION);
+        when(loginSessionValidator.validate(7L, JTI_HASH))
+                .thenReturn(java.util.Optional.empty());
+
+        assertEquals(401, replayException(ticket).getResponse().statusCode());
+    }
+
+    @Test
+    void revokedPermissionIsRejectedDuringHandshake() {
+        String ticket = issueTicket(WebSocketTicketPurpose.NOTIFICATION);
+        when(loginSessionValidator.validate(7L, JTI_HASH))
+                .thenReturn(java.util.Optional.of(new AuthenticatedLoginSession(
+                        11L,
+                        7L,
+                        "student",
+                        JTI_HASH,
+                        "STUDENT",
+                        List.of("STUDENT"),
+                        List.of("data.self"))));
+
+        assertEquals(401, replayException(ticket).getResponse().statusCode());
+    }
+
+    @Test
+    void unavailableTicketStorageIsFailClosed() {
+        String ticket = issueTicket(WebSocketTicketPurpose.NOTIFICATION);
+        ticketStore.setUnavailable(true);
+
+        assertEquals(503, replayException(ticket).getResponse().statusCode());
+    }
+
+    private String issueTicket(WebSocketTicketPurpose purpose) {
+        var authentication = new org.springframework.security.authentication
+                .UsernamePasswordAuthenticationToken("student", null, List.of());
+        authentication.setDetails(STUDENT);
+        return ticketService.issue(authentication, purpose).ticket();
+    }
+
+    private WebSocketHandshakeException replayException(String ticket) {
+        CompletionException exception = assertThrows(CompletionException.class,
+                () -> open(ticket, new MessageListener()).join());
+        return assertInstanceOf(WebSocketHandshakeException.class, exception.getCause());
     }
 
     private CompletableFuture<WebSocket> open(String ticket, MessageListener listener) {
@@ -163,6 +248,35 @@ class NotificationWebSocketIntegrationTest {
         }
 
         @Bean
+        LoginSessionValidator loginSessionValidator() {
+            return mock(LoginSessionValidator.class);
+        }
+
+        @Bean
+        HmacSha256Service hmacSha256Service() {
+            AuthSecurityProperties properties = new AuthSecurityProperties();
+            properties.setHmacSecret(
+                    "test-hmac-secret-with-at-least-32-bytes-123456");
+            return new HmacSha256Service(properties);
+        }
+
+        @Bean
+        InMemoryWebSocketTicketStore webSocketTicketStore() {
+            return new InMemoryWebSocketTicketStore();
+        }
+
+        @Bean
+        WebSocketTicketService webSocketTicketService(
+                JwtTokenProvider tokenProvider,
+                HmacSha256Service hmacSha256Service,
+                InMemoryWebSocketTicketStore ticketStore) {
+            return new WebSocketTicketService(
+                    tokenProvider,
+                    hmacSha256Service,
+                    ticketStore);
+        }
+
+        @Bean
         ObjectMapper objectMapper() {
             return new ObjectMapper().registerModule(new JavaTimeModule());
         }
@@ -171,6 +285,38 @@ class NotificationWebSocketIntegrationTest {
         @SuppressWarnings("unchecked")
         KafkaTemplate<String, String> kafkaTemplate() {
             return mock(KafkaTemplate.class);
+        }
+    }
+
+    static final class InMemoryWebSocketTicketStore implements WebSocketTicketStore {
+        private final ConcurrentHashMap<String, WebSocketTicketRecord> records =
+                new ConcurrentHashMap<>();
+        private volatile boolean unavailable;
+
+        @Override
+        public boolean save(String ticketIdHash,
+                            WebSocketTicketRecord record,
+                            java.time.Duration ttl) {
+            failIfUnavailable();
+            return records.putIfAbsent(ticketIdHash, record) == null;
+        }
+
+        @Override
+        public java.util.Optional<WebSocketTicketRecord> consume(String ticketIdHash) {
+            failIfUnavailable();
+            return java.util.Optional.ofNullable(records.remove(ticketIdHash));
+        }
+
+        void setUnavailable(boolean unavailable) {
+            this.unavailable = unavailable;
+        }
+
+        private void failIfUnavailable() {
+            if (unavailable) {
+                throw new WebSocketTicketUnavailableException(
+                        "test ticket store unavailable",
+                        null);
+            }
         }
     }
 }

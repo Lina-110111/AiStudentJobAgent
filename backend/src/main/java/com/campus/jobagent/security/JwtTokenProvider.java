@@ -15,7 +15,6 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
 import java.util.List;
-import java.util.UUID;
 
 @Component
 public class JwtTokenProvider {
@@ -150,35 +149,70 @@ public class JwtTokenProvider {
         return values.stream().map(String::valueOf).toList();
     }
 
-    /** 仅用于 WebSocket 握手的短期票据，不能作为普通 API 访问令牌使用。 */
-    public String generateWebSocketTicket(JwtPrincipal principal) {
+    /**
+     * 签发仅用于 WebSocket 握手的短期票据。
+     *
+     * <p>票据不含用户、角色或权限等授权依据。用户与 TokenSession 的绑定保存在服务端
+     * Redis 记录中，握手还必须重新查询数据库。票据本身也不能作为普通 API 访问令牌。</p>
+     */
+    public IssuedWebSocketTicket generateWebSocketTicket(String ticketId, String purpose) {
         if (secretKey == null) {
             throw new IllegalStateException("JWT_SECRET 尚未配置，不能签发 WebSocket 票据");
         }
-        Instant now = Instant.now();
-        return Jwts.builder()
+        if (!StringUtils.hasText(ticketId) || ticketId.length() > 128) {
+            throw new IllegalArgumentException("WebSocket 票据 ID 不能为空或过长");
+        }
+        if (!StringUtils.hasText(purpose) || purpose.length() > 64) {
+            throw new IllegalArgumentException("WebSocket 票据用途不能为空或过长");
+        }
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        Instant expiresAt = now.plus(60, ChronoUnit.SECONDS);
+        String token = Jwts.builder()
                 .issuer(issuer)
-                .subject(principal.username())
-                .claim("userId", principal.userId())
-                .claim("roleCode", principal.roleCode())
-                .claim("roles", principal.roleCodes())
                 .claim("tokenUse", "WEBSOCKET")
-                .id(UUID.randomUUID().toString())
+                .claim("ticketPurpose", purpose)
+                .id(ticketId)
                 .issuedAt(Date.from(now))
-                .expiration(Date.from(now.plus(60, ChronoUnit.SECONDS)))
+                .expiration(Date.from(expiresAt))
                 .signWith(secretKey, Jwts.SIG.HS256)
                 .compact();
+        return new IssuedWebSocketTicket(token, ticketId, purpose, expiresAt);
     }
 
-    public JwtPrincipal parseWebSocketTicket(String ticket) {
+    public WebSocketTicketClaims parseWebSocketTicket(String ticket) {
+        if (!StringUtils.hasText(ticket)) {
+            throw new JwtException("WebSocket 票据不能为空");
+        }
         Claims claims = parseClaims(ticket);
         if (!"WEBSOCKET".equals(claims.get("tokenUse", String.class))) {
             throw new JwtException("令牌用途不是 WebSocket 握手");
         }
-        return toPrincipal(claims);
+        String purpose = claims.get("ticketPurpose", String.class);
+        if (!StringUtils.hasText(claims.getId()) || !StringUtils.hasText(purpose)) {
+            throw new JwtException("WebSocket 票据缺少必要声明");
+        }
+        return new WebSocketTicketClaims(
+                claims.getId(),
+                purpose,
+                claims.getExpiration().toInstant());
     }
 
     public long getExpireMinutes() {
         return expireMinutes;
+    }
+
+    public record IssuedWebSocketTicket(
+            String token,
+            String ticketId,
+            String purpose,
+            Instant expiresAt
+    ) {
+    }
+
+    public record WebSocketTicketClaims(
+            String ticketId,
+            String purpose,
+            Instant expiresAt
+    ) {
     }
 }

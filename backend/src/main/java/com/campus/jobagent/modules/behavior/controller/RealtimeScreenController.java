@@ -4,9 +4,11 @@ import com.campus.jobagent.common.api.Result;
 import com.campus.jobagent.modules.behavior.service.RealtimeScreenService;
 import com.campus.jobagent.modules.behavior.vo.RealtimeSnapshotView;
 import com.campus.jobagent.modules.notification.vo.WebSocketTicketView;
+import com.campus.jobagent.modules.notification.websocket.ticket.WebSocketTicketPurpose;
+import com.campus.jobagent.modules.notification.websocket.ticket.WebSocketTicketService;
 import com.campus.jobagent.security.JwtPrincipal;
-import com.campus.jobagent.security.JwtTokenProvider;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -24,12 +26,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class RealtimeScreenController {
 
     private final RealtimeScreenService realtimeScreenService;
-    private final JwtTokenProvider tokenProvider;
+    private final WebSocketTicketService ticketService;
 
     public RealtimeScreenController(RealtimeScreenService realtimeScreenService,
-                                    JwtTokenProvider tokenProvider) {
+                                    WebSocketTicketService ticketService) {
         this.realtimeScreenService = realtimeScreenService;
-        this.tokenProvider = tokenProvider;
+        this.ticketService = ticketService;
     }
 
     @GetMapping("/realtime/snapshot")
@@ -41,11 +43,9 @@ public class RealtimeScreenController {
 
     @PostMapping("/ws-ticket")
     @PreAuthorize("hasAuthority('api.dashboard.wsTicket')")
-    public Result<WebSocketTicketView> webSocketTicket(
-            @AuthenticationPrincipal JwtPrincipal principal) {
-        return Result.ok(new WebSocketTicketView(
-                tokenProvider.generateWebSocketTicket(principal),
-                60,
-                "/ws/notifications"));
+    public Result<WebSocketTicketView> webSocketTicket(Authentication authentication) {
+        return Result.ok(ticketService.issue(
+                authentication,
+                WebSocketTicketPurpose.DASHBOARD));
     }
 }

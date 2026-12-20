@@ -15,19 +15,23 @@ class JwtTokenProviderWebSocketTicketTest {
 
     private final JwtTokenProvider provider = new JwtTokenProvider(
             "01234567890123456789012345678901", 720, "test-issuer");
-    private final JwtPrincipal principal =
-            new JwtPrincipal(7L, "student", "STUDENT", List.of("STUDENT"), "access-jti");
 
     @Test
-    void webSocketTicketRestoresPrincipalAndUsesUniqueJti() {
-        String first = provider.generateWebSocketTicket(principal);
-        String second = provider.generateWebSocketTicket(principal);
+    void webSocketTicketRestoresOnlyTicketClaimsAndUsesUniqueJti() {
+        JwtTokenProvider.IssuedWebSocketTicket first =
+                provider.generateWebSocketTicket("ticket-id-001", "NOTIFICATION");
+        JwtTokenProvider.IssuedWebSocketTicket second =
+                provider.generateWebSocketTicket("ticket-id-002", "DASHBOARD");
 
-        JwtPrincipal parsed = provider.parseWebSocketTicket(first);
-        assertEquals(7L, parsed.userId());
-        assertEquals("student", parsed.username());
-        assertNotEquals(first, second);
-        assertNotEquals("access-jti", parsed.jti());
+        JwtTokenProvider.WebSocketTicketClaims parsed =
+                provider.parseWebSocketTicket(first.token());
+        assertEquals("ticket-id-001", parsed.ticketId());
+        assertEquals("NOTIFICATION", parsed.purpose());
+        assertEquals(first.expiresAt().getEpochSecond(),
+                parsed.expiresAt().getEpochSecond());
+        assertNotEquals(first.ticketId(), second.ticketId());
+        assertTrue(provider.parseClaims(first.token()).get("userId") == null);
+        assertTrue(provider.parseClaims(first.token()).get("permissions") == null);
     }
 
     @Test
@@ -39,7 +43,9 @@ class JwtTokenProviderWebSocketTicketTest {
 
     @Test
     void webSocketTicketCannotBeUsedAsApiAccessToken() {
-        String ticket = provider.generateWebSocketTicket(principal);
+        String ticket = provider.generateWebSocketTicket(
+                "ticket-id-001",
+                "NOTIFICATION").token();
         assertFalse(provider.validate(ticket));
     }
 }

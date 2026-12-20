@@ -1,11 +1,6 @@
 package com.campus.jobagent.security;
 
 import com.campus.jobagent.modules.auth.security.HmacSha256Service;
-import com.campus.jobagent.modules.auth.service.TokenSessionService;
-import com.campus.jobagent.modules.auth.vo.TokenSessionView;
-import com.campus.jobagent.modules.user.service.RolePermissionQueryService;
-import com.campus.jobagent.modules.user.service.UserQueryService;
-import com.campus.jobagent.modules.user.vo.UserAccountView;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
@@ -22,9 +17,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
@@ -33,21 +26,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenProvider jwtTokenProvider;
     private final HmacSha256Service hmacSha256Service;
-    private final TokenSessionService tokenSessionService;
-    private final UserQueryService userQueryService;
-    private final RolePermissionQueryService rolePermissionQueryService;
+    private final LoginSessionValidator loginSessionValidator;
 
     public JwtAuthenticationFilter(
             JwtTokenProvider jwtTokenProvider,
             HmacSha256Service hmacSha256Service,
-            TokenSessionService tokenSessionService,
-            UserQueryService userQueryService,
-            RolePermissionQueryService rolePermissionQueryService) {
+            LoginSessionValidator loginSessionValidator) {
         this.jwtTokenProvider = jwtTokenProvider;
         this.hmacSha256Service = hmacSha256Service;
-        this.tokenSessionService = tokenSessionService;
-        this.userQueryService = userQueryService;
-        this.rolePermissionQueryService = rolePermissionQueryService;
+        this.loginSessionValidator = loginSessionValidator;
     }
 
     @Override
@@ -86,54 +73,27 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
 
             String jtiHash = hmacSha256Service.hash(tokenPrincipal.jti());
-            TokenSessionView session = tokenSessionService
-                    .findActiveByJtiHash(jtiHash)
-                    .filter(active -> tokenPrincipal.userId().equals(active.userId()))
+            AuthenticatedLoginSession session = loginSessionValidator
+                    .validate(tokenPrincipal.userId(), jtiHash)
                     .orElse(null);
             if (session == null) {
                 filterChain.doFilter(request, response);
                 return;
             }
 
-            UserAccountView user = userQueryService
-                    .findById(tokenPrincipal.userId())
-                    .filter(account -> Integer.valueOf(1).equals(account.status()))
-                    .orElse(null);
-            if (user == null) {
-                filterChain.doFilter(request, response);
-                return;
-            }
-
-            List<String> roles =
-                    rolePermissionQueryService.findRoleCodesByUserId(user.userId());
-            if (roles.isEmpty()) {
-                filterChain.doFilter(request, response);
-                return;
-            }
-            List<String> permissions =
-                    rolePermissionQueryService.findPermissionCodesByUserId(user.userId());
-
-            Set<String> authorityValues = new LinkedHashSet<>();
-            roles.stream()
-                    .filter(StringUtils::hasText)
-                    .map(role -> "ROLE_" + role)
-                    .forEach(authorityValues::add);
-            permissions.stream()
-                    .filter(StringUtils::hasText)
-                    .forEach(authorityValues::add);
-
             List<SimpleGrantedAuthority> authorities = new ArrayList<>();
-            authorityValues.forEach(value ->
+            session.authorityValues().forEach(value ->
                     authorities.add(new SimpleGrantedAuthority(value)));
 
             JwtPrincipal principal = new JwtPrincipal(
-                    user.userId(),
-                    user.username(),
-                    roles.get(0),
-                    roles,
+                    session.userId(),
+                    session.username(),
+                    session.roleCode(),
+                    session.roleCodes(),
                     tokenPrincipal.jti());
             UsernamePasswordAuthenticationToken authentication =
                     new UsernamePasswordAuthenticationToken(principal, token, authorities);
+            authentication.setDetails(session);
             SecurityContextHolder.getContext().setAuthentication(authentication);
         } catch (JwtException | IllegalArgumentException exception) {
             SecurityContextHolder.clearContext();

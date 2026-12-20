@@ -3,7 +3,6 @@ package com.campus.jobagent.modules.notification.websocket;
 import com.campus.jobagent.common.exception.BizException;
 import com.campus.jobagent.modules.notification.message.NotificationEvent;
 import com.campus.jobagent.modules.notification.service.NotificationService;
-import com.campus.jobagent.security.JwtPrincipal;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -37,22 +36,29 @@ public class NotificationWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws Exception {
-        JwtPrincipal principal = principal(session);
-        registry.register(principal.userId(), session);
+        WebSocketConnectionIdentity identity = identity(session);
+        registry.register(identity, session);
+        if (!registry.revalidate(session)) {
+            return;
+        }
         ObjectNode connected = objectMapper.createObjectNode();
         connected.put("type", "CONNECTED");
         connected.put("serverTime", Instant.now().toString());
         registry.send(session, objectMapper.writeValueAsString(connected));
 
         // 连接恢复后仅向当前新连接补发未确认通知，其它在线标签页不会重复接收。
-        for (NotificationEvent event : notificationService.listPendingDelivery(principal.userId(), 200)) {
+        for (NotificationEvent event :
+                notificationService.listPendingDelivery(identity.userId(), 200)) {
             registry.send(session, notificationPayload(event));
         }
     }
 
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) throws Exception {
-        JwtPrincipal principal = principal(session);
+        WebSocketConnectionIdentity identity = identity(session);
+        if (!registry.revalidate(session)) {
+            return;
+        }
         try {
             JsonNode request = objectMapper.readTree(message.getPayload());
             String type = request.path("type").asText("").toUpperCase(Locale.ROOT);
@@ -66,7 +72,7 @@ public class NotificationWebSocketHandler extends TextWebSocketHandler {
                 }
                 case "ACK" -> {
                     String eventId = request.path("eventId").asText();
-                    notificationService.acknowledge(eventId, principal.userId());
+                    notificationService.acknowledge(eventId, identity.userId());
                     ObjectNode ack = objectMapper.createObjectNode();
                     ack.put("type", "ACK_OK");
                     ack.put("eventId", eventId);
@@ -84,14 +90,12 @@ public class NotificationWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-        JwtPrincipal principal = principal(session);
-        registry.remove(principal.userId(), session);
+        registry.remove(session);
     }
 
     @Override
     public void handleTransportError(WebSocketSession session, Throwable exception) {
-        JwtPrincipal principal = principal(session);
-        registry.remove(principal.userId(), session);
+        registry.remove(session);
     }
 
     public String notificationPayload(NotificationEvent event) {
@@ -112,8 +116,8 @@ public class NotificationWebSocketHandler extends TextWebSocketHandler {
         registry.send(session, objectMapper.writeValueAsString(error));
     }
 
-    private JwtPrincipal principal(WebSocketSession session) {
-        return (JwtPrincipal) session.getAttributes()
-                .get(NotificationWebSocketHandshakeInterceptor.PRINCIPAL_ATTRIBUTE);
+    private WebSocketConnectionIdentity identity(WebSocketSession session) {
+        return (WebSocketConnectionIdentity) session.getAttributes()
+                .get(NotificationWebSocketHandshakeInterceptor.CONNECTION_IDENTITY_ATTRIBUTE);
     }
 }

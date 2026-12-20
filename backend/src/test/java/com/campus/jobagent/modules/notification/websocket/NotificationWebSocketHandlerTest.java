@@ -2,7 +2,7 @@ package com.campus.jobagent.modules.notification.websocket;
 
 import com.campus.jobagent.modules.notification.message.NotificationEvent;
 import com.campus.jobagent.modules.notification.service.NotificationService;
-import com.campus.jobagent.security.JwtPrincipal;
+import com.campus.jobagent.modules.notification.websocket.ticket.WebSocketTicketPurpose;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,8 +20,11 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -29,8 +32,12 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class NotificationWebSocketHandlerTest {
 
-    private static final JwtPrincipal STUDENT =
-            new JwtPrincipal(7L, "student", "STUDENT", List.of("STUDENT"), "ws-jti");
+    private static final WebSocketConnectionIdentity STUDENT =
+            new WebSocketConnectionIdentity(
+                    7L,
+                    11L,
+                    "a".repeat(64),
+                    WebSocketTicketPurpose.NOTIFICATION);
 
     @Mock
     private NotificationWebSocketRegistry registry;
@@ -47,8 +54,10 @@ class NotificationWebSocketHandlerTest {
         objectMapper.registerModule(new JavaTimeModule());
         handler = new NotificationWebSocketHandler(registry, notificationService, objectMapper);
         Map<String, Object> attributes = new HashMap<>();
-        attributes.put(NotificationWebSocketHandshakeInterceptor.PRINCIPAL_ATTRIBUTE, STUDENT);
+        attributes.put(NotificationWebSocketHandshakeInterceptor.CONNECTION_IDENTITY_ATTRIBUTE,
+                STUDENT);
         when(session.getAttributes()).thenReturn(attributes);
+        lenient().when(registry.revalidate(session)).thenReturn(true);
     }
 
     @Test
@@ -59,7 +68,7 @@ class NotificationWebSocketHandlerTest {
 
         handler.afterConnectionEstablished(session);
 
-        verify(registry).register(7L, session);
+        verify(registry).register(STUDENT, session);
         ArgumentCaptor<String> payloads = ArgumentCaptor.forClass(String.class);
         verify(registry, times(2)).send(eq(session), payloads.capture());
         assertTrue(payloads.getAllValues().get(0).contains("CONNECTED"));
@@ -80,7 +89,19 @@ class NotificationWebSocketHandlerTest {
     void clientAckIsRestrictedToAuthenticatedPrincipal() throws Exception {
         handler.handleTextMessage(session, new TextMessage("{\"type\":\"ACK\",\"eventId\":\"event-1\"}"));
 
+        verify(registry).revalidate(session);
         verify(notificationService).acknowledge("event-1", 7L);
         verify(registry).send(eq(session), anyString());
+    }
+
+    @Test
+    void revokedConnectionCannotAcknowledgeNotification() throws Exception {
+        when(registry.revalidate(session)).thenReturn(false);
+
+        handler.handleTextMessage(session,
+                new TextMessage("{\"type\":\"ACK\",\"eventId\":\"event-1\"}"));
+
+        verify(notificationService, never()).acknowledge(anyString(), any());
+        verify(registry, never()).send(eq(session), anyString());
     }
 }

@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -61,12 +62,14 @@ class JwtAuthenticationFilterTest {
     void setUp() {
         jwtTokenProvider = new JwtTokenProvider(SECRET, 60, ISSUER);
         hmacService = new HmacSha256Service(properties());
-        filter = new JwtAuthenticationFilter(
-                jwtTokenProvider,
-                hmacService,
+        LoginSessionValidator sessionValidator = new LoginSessionValidator(
                 tokenSessionService,
                 userQueryService,
                 rolePermissionQueryService);
+        filter = new JwtAuthenticationFilter(
+                jwtTokenProvider,
+                hmacService,
+                sessionValidator);
         lenient().when(tokenSessionService.findActiveByJtiHash(anyString()))
                 .thenReturn(Optional.of(new TokenSessionView(
                         1L,
@@ -99,6 +102,11 @@ class JwtAuthenticationFilterTest {
         assertEquals(1L, principal.userId());
         assertEquals(JTI, principal.jti());
         assertEquals(List.of("STUDENT"), principal.roleCodes());
+        AuthenticatedLoginSession loginSession =
+                assertInstanceOf(AuthenticatedLoginSession.class,
+                        authentication.getDetails());
+        assertEquals(1L, loginSession.sessionId());
+        assertEquals(hmacService.hash(JTI), loginSession.jtiHash());
         assertTrue(authentication.getAuthorities().stream()
                 .anyMatch(authority -> authority.getAuthority().equals("ROLE_STUDENT")));
         assertTrue(authentication.getAuthorities().stream()
