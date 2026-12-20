@@ -3,6 +3,7 @@ package com.campus.jobagent.modules.job.service;
 import com.campus.jobagent.common.api.ResultCode;
 import com.campus.jobagent.common.exception.BizException;
 import com.campus.jobagent.common.redis.RedisCacheService;
+import com.campus.jobagent.common.redis.RedisCacheKeys;
 import com.campus.jobagent.modules.job.dto.JobApplyRequest;
 import com.campus.jobagent.modules.job.dto.JobMatchRequest;
 import com.campus.jobagent.modules.job.dto.JobPostRequest;
@@ -16,6 +17,8 @@ import com.campus.jobagent.modules.job.mapper.CompanyRefMapper;
 import com.campus.jobagent.modules.job.mapper.JobApplicationMapper;
 import com.campus.jobagent.modules.job.mapper.JobMatchRecordMapper;
 import com.campus.jobagent.modules.job.mapper.JobPostMapper;
+import com.campus.jobagent.modules.job.vo.CompanyOption;
+import com.campus.jobagent.modules.job.vo.CompanyOptionCache;
 import com.campus.jobagent.modules.job.vo.JobApplicationView;
 import com.campus.jobagent.modules.resume.dto.ResumeContent;
 import com.campus.jobagent.modules.search.service.JobIndexSyncService;
@@ -32,18 +35,23 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -164,6 +172,83 @@ class JobServiceImplTest {
         assertTrue(dataSource.getValue().contains("第 3 版"));
     }
 
+    @Test
+    void shouldLoadAndCacheCompaniesWithConcreteWrapperOnMiss() {
+        String key = RedisCacheKeys.jobCompanies();
+        when(cacheService.get(eq(key), eq(CompanyOptionCache.class))).thenReturn(null);
+        when(companyRefMapper.selectList(any()))
+                .thenReturn(List.of(company(1L, "演示科技"), company(2L, "测试企业")));
+
+        List<CompanyOption> result = jobService.listCompanies();
+
+        assertEquals(2, result.size());
+        assertEquals("演示科技", result.get(0).companyName());
+        ArgumentCaptor<CompanyOptionCache> captor =
+                ArgumentCaptor.forClass(CompanyOptionCache.class);
+        verify(cacheService).put(eq(key), captor.capture(), eq(Duration.ofMinutes(30)));
+        assertEquals(result, captor.getValue().companies());
+        verify(companyRefMapper, times(1)).selectList(any());
+    }
+
+    @Test
+    void secondInstanceShouldHitSharedCacheWithoutDatabaseOrRewrite() {
+        String key = RedisCacheKeys.jobCompanies();
+        AtomicReference<CompanyOptionCache> sharedCache = new AtomicReference<>();
+        when(cacheService.get(eq(key), eq(CompanyOptionCache.class)))
+                .thenAnswer(invocation -> sharedCache.get());
+        doAnswer(invocation -> {
+            sharedCache.set(invocation.getArgument(1, CompanyOptionCache.class));
+            return null;
+        }).when(cacheService).put(eq(key), any(CompanyOptionCache.class), any(Duration.class));
+        when(companyRefMapper.selectList(any())).thenReturn(List.of(company(1L, "演示科技")));
+        JobServiceImpl firstInstance = newJobService();
+        JobServiceImpl secondInstance = newJobService();
+
+        List<CompanyOption> first = firstInstance.listCompanies();
+        List<CompanyOption> second = secondInstance.listCompanies();
+
+        assertEquals(first, second);
+        verify(companyRefMapper, times(1)).selectList(any());
+        verify(cacheService, times(1))
+                .put(eq(key), any(CompanyOptionCache.class), any(Duration.class));
+    }
+
+    @Test
+    void cacheInvalidationShouldReloadLatestCompaniesFromDatabase() {
+        String key = RedisCacheKeys.jobCompanies();
+        AtomicReference<CompanyOptionCache> sharedCache = new AtomicReference<>();
+        when(cacheService.get(eq(key), eq(CompanyOptionCache.class)))
+                .thenAnswer(invocation -> sharedCache.get());
+        doAnswer(invocation -> {
+            sharedCache.set(invocation.getArgument(1, CompanyOptionCache.class));
+            return null;
+        }).when(cacheService).put(eq(key), any(CompanyOptionCache.class), any(Duration.class));
+        when(companyRefMapper.selectList(any()))
+                .thenReturn(List.of(company(1L, "旧企业")))
+                .thenReturn(List.of(company(1L, "新企业")));
+        JobServiceImpl instance = newJobService();
+
+        assertEquals("旧企业", instance.listCompanies().get(0).companyName());
+        sharedCache.set(null);
+        assertEquals("新企业", instance.listCompanies().get(0).companyName());
+
+        verify(companyRefMapper, times(2)).selectList(any());
+        verify(cacheService, times(2))
+                .put(eq(key), any(CompanyOptionCache.class), any(Duration.class));
+    }
+
+    @Test
+    void concreteCompanyCachePayloadShouldRoundTripWithConfiguredSerializer() {
+        GenericJackson2JsonRedisSerializer serializer = new GenericJackson2JsonRedisSerializer();
+        CompanyOptionCache original = new CompanyOptionCache(
+                List.of(new CompanyOption(1L, "演示科技")));
+
+        byte[] bytes = serializer.serialize(original);
+        Object restored = serializer.deserialize(bytes);
+
+        assertEquals(original, restored);
+    }
+
     private JobPost publishedJob() {
         JobPost job = new JobPost();
         job.setId(5L);
@@ -186,6 +271,21 @@ class JobServiceImplTest {
         company.setId(id);
         company.setCompanyName(name);
         return company;
+    }
+
+    private JobServiceImpl newJobService() {
+        return new JobServiceImpl(
+                jobPostMapper,
+                jobApplicationMapper,
+                jobMatchRecordMapper,
+                companyRefMapper,
+                studentProfileMapper,
+                sysUserMapper,
+                dataScopeService,
+                jobMatchService,
+                resumeReferenceProvider,
+                jobIndexSyncService,
+                cacheService);
     }
 
     private void stubApplicationViewDependencies(JobPost job) {

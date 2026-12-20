@@ -17,6 +17,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.PathResource;
 import org.springframework.core.io.Resource;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -241,7 +242,19 @@ public class FileServiceImpl implements FileService {
         record.setStoragePath(relativePath);
         record.setRefCount(1);
         record.setUploaderId(session.uploaderId());
-        fileRecordMapper.insert(record);
+        try {
+            fileRecordMapper.insert(record);
+        } catch (DuplicateKeyException exception) {
+            // 多实例可能同时完成相同 hash 的上传：唯一键冲突后收敛到已落库记录并累加引用。
+            FileRecord concurrent = findByHash(actualHash);
+            deleteRecursivelyQuietly(dir);
+            if (concurrent == null) {
+                throw exception;
+            }
+            increaseRefCount(concurrent.getId());
+            log.info("并发合并命中去重: hash={}, fileId={}", actualHash, concurrent.getId());
+            return toView(concurrent, true);
+        }
 
         deleteRecursivelyQuietly(dir);
         log.info("分片合并完成: uploadId={}, fileId={}, hash={}", uploadId, record.getId(), actualHash);

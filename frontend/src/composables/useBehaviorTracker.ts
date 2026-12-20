@@ -67,7 +67,7 @@ async function flush(useKeepalive = false) {
   flushing = true
   const events = queue.splice(0, Math.min(queue.length, 50))
   try {
-    await fetch(`${BASE_URL}/behavior/events`, {
+    const response = await fetch(`${BASE_URL}/behavior/events`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -76,6 +76,13 @@ async function flush(useKeepalive = false) {
       body: JSON.stringify({ events }),
       keepalive: useKeepalive
     })
+    // 服务端暂时不可用或触发限流时保留批次，等待下一次上报。
+    // 401/403 等权限问题不重试，避免失效登录态持续堆积队列。
+    if (!response.ok && (response.status >= 500 || response.status === 408 || response.status === 429)) {
+      if (queue.length < MAX_QUEUE) {
+        queue.unshift(...events)
+      }
+    }
   } catch {
     // 网络失败时放回队列等待下次重试；eventId 幂等保证不会重复计数。
     if (queue.length < MAX_QUEUE) {
