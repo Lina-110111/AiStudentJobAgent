@@ -1,3 +1,8 @@
+/*
+ * 【实时通信与消息队列模块】Kafka 消费端单元测试
+ * 功能：验证消费端的消息校验、幂等与位点提交行为。
+ * 逻辑：包含：eventId/recipientId 缺失或分区键不一致时抛错、重复事件命中消费日志唯一键时直接 ACK 不重复推送、用户离线时仍确认位点。
+ */
 package com.campus.jobagent.modules.notification.service;
 
 import com.campus.jobagent.modules.notification.entity.NotificationConsumeLog;

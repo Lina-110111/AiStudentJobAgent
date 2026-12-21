@@ -1,3 +1,8 @@
+/*
+ * 【实时通信与消息队列模块】通知 WebSocket 业务处理器
+ * 功能：处理 /ws/notifications 的连接建立、心跳、ACK 与断开清理。
+ * 逻辑：连接建立后登记连接、回 CONNECTED 并补发该用户所有未确认通知；PING 回 PONG、ACK 标记送达；连接关闭或传输异常时从注册表注销。
+ */
 package com.campus.jobagent.modules.notification.websocket;
 
 import com.campus.jobagent.common.exception.BizException;

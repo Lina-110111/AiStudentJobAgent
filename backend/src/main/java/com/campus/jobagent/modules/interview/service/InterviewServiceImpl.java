@@ -1,3 +1,8 @@
+/*
+ * 【AI 面试训练模块】面试训练业务实现
+ * 功能：实现创建训练并落题、题目与作答查询、答题写入、单题评分、报告聚合、历史分页和完成状态刷新。
+ * 逻辑：关键逻辑：所有查询限定当前学生；答题按 (question_id, user_id) 幂等更新并清理旧评分；评分先查已有结果、再捕获唯一键冲突返回已有评分；全部题目答完且评分后刷新为 FINISHED 并发送完成通知。
+ */
 package com.campus.jobagent.modules.interview.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -90,6 +95,7 @@ public class InterviewServiceImpl implements InterviewService {
         this.notificationService = notificationService;
     }
 
+    /** 创建训练：确定场景与岗位（有 jobId 时用岗位名）→ 生成题目 → 落场次与题目，题号从 1 递增。 */
     @Override
     @Transactional
     public SessionView createSession(CreateSessionRequest request, JwtPrincipal principal) {
@@ -132,6 +138,7 @@ public class InterviewServiceImpl implements InterviewService {
         return toView(requireSession(sessionId, principal));
     }
 
+    /** 题目列表：按题号排序，并把当前学生已提交的答案合并进去，前端据此定位第一道未答题。 */
     @Override
     public List<QuestionView> listQuestions(Long sessionId, JwtPrincipal principal) {
         requireSession(sessionId, principal);
@@ -155,6 +162,7 @@ public class InterviewServiceImpl implements InterviewService {
         return views;
     }
 
+    /** 提交答案：同一题已有答案则覆盖，并删除该答案的旧评分，保证改完答案可以重新评分。 */
     @Override
     @Transactional
     public AnswerView submitAnswer(Long sessionId, SubmitAnswerRequest request, JwtPrincipal principal) {
@@ -189,6 +197,7 @@ public class InterviewServiceImpl implements InterviewService {
                 answer.getAnswerContent(), answer.getCreatedAt());
     }
 
+    /** 单题评分：校验回答归属 → 已有评分直接返回（幂等）→ 调用评分器 → 落库（并发冲突时返回已有评分）→ 刷新场次状态。 */
     @Override
     @Transactional
     public EvaluationView evaluate(Long sessionId, EvaluateRequest request, JwtPrincipal principal) {
@@ -243,6 +252,7 @@ public class InterviewServiceImpl implements InterviewService {
         return toView(evaluation);
     }
 
+    /** 报告聚合：把题目、答案、评分按题对齐，统计作答/评分数量并计算四维平均分，建议去重后汇总。 */
     @Override
     public InterviewReportView getReport(Long sessionId, JwtPrincipal principal) {
         InterviewSession session = requireSession(sessionId, principal);
@@ -326,6 +336,7 @@ public class InterviewServiceImpl implements InterviewService {
                 session.getFinishedAt());
     }
 
+    /** 历史分页：只查当前学生的场次，并批量查出这些场次的评分来算平均分，避免逐行查询。 */
     @Override
     public PageResult<SessionListItemView> pageSessions(InterviewQuery query, JwtPrincipal principal) {
         long current = Math.max(1, query.getPage());
@@ -373,6 +384,7 @@ public class InterviewServiceImpl implements InterviewService {
         return new PageResult<>(records, page.getTotal(), page.getCurrent(), page.getSize());
     }
 
+    /** 刷新场次状态：题目全部作答且全部评分后置为 FINISHED，并给本人发一条“面试完成”通知。 */
     private void refreshSessionStatus(InterviewSession session) {
         Long questionTotal = questionMapper.selectCount(
                 Wrappers.<InterviewQuestion>lambdaQuery()
@@ -399,6 +411,7 @@ public class InterviewServiceImpl implements InterviewService {
         }
     }
 
+    /** 归属校验：场次不存在抛 404，不属于当前学生抛 403，防止越权访问他人训练。 */
     private InterviewSession requireSession(Long sessionId, JwtPrincipal principal) {
         InterviewSession session = sessionMapper.selectById(sessionId);
         if (session == null) {

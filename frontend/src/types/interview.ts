@@ -1,3 +1,9 @@
+/**
+ * 【AI 面试训练模块】面试训练前端类型定义
+ * 功能：集中定义场次、题目、评分、报告等接口结构与场景/状态的中文标签、下拉选项。
+ * 逻辑：页面与 api 层共用，字段名与后端 VO 保持一致，避免各处重复声明。
+ */
+
 export type InterviewSceneType = 'TECH' | 'MANAGEMENT' | 'COMPREHENSIVE'
 
 export type InterviewStatus = 'IN_PROGRESS' | 'FINISHED' | 'ABORTED'

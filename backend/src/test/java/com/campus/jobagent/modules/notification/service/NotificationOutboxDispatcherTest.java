@@ -1,3 +1,8 @@
+/*
+ * 【实时通信与消息队列模块】Outbox 投递器单元测试
+ * 功能：验证投递器的确认、重试与顺序保证。
+ * 逻辑：包含：只有 Broker ack 之后才置 SENT、首条失败时按退避重试且不越过后续消息、重试次数耗尽后置 FAILED、租约抢占避免重复发送。
+ */
 package com.campus.jobagent.modules.notification.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;

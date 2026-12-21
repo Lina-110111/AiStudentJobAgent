@@ -1,3 +1,8 @@
+/*
+ * 【AI 面试训练模块】面试训练业务接口
+ * 功能：声明训练创建、查询、答题、评分与报告等方法签名。
+ * 逻辑：由 InterviewServiceImpl 实现，Controller 只依赖接口，便于测试替换。
+ */
 package com.campus.jobagent.modules.interview.service;
 
 import com.campus.jobagent.modules.interview.dto.CreateSessionRequest;

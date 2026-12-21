@@ -1,3 +1,8 @@
+/*
+ * 【AI 面试训练模块】面试题目生成器
+ * 功能：按场景从固定题库取题，并把岗位名拼进题干。
+ * 逻辑：使用固定题库而非随机生成，保证同一场景下的训练内容稳定、可复现、便于演示。
+ */
 package com.campus.jobagent.modules.interview.service;
 
 import com.campus.jobagent.modules.interview.enums.InterviewSceneType;

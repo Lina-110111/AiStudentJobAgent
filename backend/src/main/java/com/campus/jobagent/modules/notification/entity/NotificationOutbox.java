@@ -1,3 +1,8 @@
+/*
+ * 【实时通信与消息队列模块】Outbox 发件箱实体
+ * 功能：对应 notification_outbox 表，保存待投递到 Kafka 的消息副本。
+ * 逻辑：status + retry_count + next_retry_at + lease_until + publisher_id 共同支撑“多实例抢占、租约防重复发送、失败退避重试”。
+ */
 package com.campus.jobagent.modules.notification.entity;
 
 import com.baomidou.mybatisplus.annotation.TableName;

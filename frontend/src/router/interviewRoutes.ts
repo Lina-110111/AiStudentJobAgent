@@ -1,3 +1,9 @@
+/**
+ * 【AI 面试训练模块】面试模块路由
+ * 功能：声明创建、历史、答题、报告 4 个页面路由。
+ * 逻辑：以模块路由数组形式挂到 AppLayout 的 children 下，避免改公共路由文件；每个路由用 meta.permission 控制访问。
+ */
+
 import type { RouteRecordRaw } from 'vue-router'
 
 /**

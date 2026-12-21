@@ -1,3 +1,8 @@
+/*
+ * 【AI 面试训练模块】训练场次详情视图
+ * 功能：返回场次基本信息与当前状态。
+ * 逻辑：创建训练与进入答题页时用于校验场次归属和状态。
+ */
 package com.campus.jobagent.modules.interview.vo;
 
 import java.time.LocalDateTime;

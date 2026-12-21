@@ -1,3 +1,8 @@
+/*
+ * 【实时通信与消息队列模块】WebSocket 处理器单元测试
+ * 功能：验证连接建立后的补发与消息处理逻辑。
+ * 逻辑：包含：重连后只向新连接补发未确认通知、PING 回传原始时间戳的 PONG、ACK 只能确认当前登录用户自己的通知。
+ */
 package com.campus.jobagent.modules.notification.websocket;
 
 import com.campus.jobagent.modules.notification.message.NotificationEvent;

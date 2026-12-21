@@ -1,3 +1,8 @@
+/*
+ * 【实时通信与消息队列模块】通知中心 REST 接口
+ * 功能：对外提供 /api/v1/notifications：WebSocket 票据签发、通知分页、未读数、ACK 确认、标记已读、运维状态与失败重投。
+ * 逻辑：类上统一要求 api.notification.use 权限；ws-ticket 用登录用户换取 60 秒短期票据，避免把登录 token 暴露在 WebSocket URL 上；ops/* 另行要求 api.notification.ops 管理员权限。
+ */
 package com.campus.jobagent.modules.notification.controller;
 
 import com.campus.jobagent.common.api.Result;
@@ -32,12 +37,14 @@ public class NotificationController {
         this.tokenProvider = tokenProvider;
     }
 
+    /** 用登录态换取 60 秒有效期的 WebSocket 握手票据，避免把登录 token 直接放在 URL 上。 */
     @PostMapping("/ws-ticket")
     public Result<WebSocketTicketView> webSocketTicket(@AuthenticationPrincipal JwtPrincipal principal) {
         return Result.ok(new WebSocketTicketView(tokenProvider.generateWebSocketTicket(principal),
                 60, "/ws/notifications"));
     }
 
+    /** 通知分页，onlyUnread=true 时只返回未读通知。 */
     @GetMapping("/page")
     public Result<PageResult<NotificationView>> page(
             @RequestParam(defaultValue = "1") long page,

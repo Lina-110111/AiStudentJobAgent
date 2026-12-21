@@ -1,3 +1,8 @@
+/*
+ * 【AI 面试训练模块】面试业务单元测试
+ * 功能：覆盖训练创建、答题、评分与报告的核心规则。
+ * 逻辑：验证：创建时按场景落题、答案重复提交幂等并清理旧评分、评分重复调用返回已有结果、并发唯一键冲突不抛 500、报告平均分与建议去重、全部评分后场次置为完成并发送通知、越权访问被拒绝。
+ */
 package com.campus.jobagent.modules.interview.service;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
