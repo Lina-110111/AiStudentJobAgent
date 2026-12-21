@@ -25,7 +25,6 @@ const emit = defineEmits<{
   <header class="app-header">
     <div>
       <strong class="app-header__name">{{ appName }}</strong>
-      <span class="app-header__environment">基础工程</span>
     </div>
 
     <el-dropdown trigger="click" @command="(command: string) => emit(command as 'profile' | 'logout')">

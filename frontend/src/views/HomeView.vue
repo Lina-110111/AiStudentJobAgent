@@ -63,7 +63,6 @@ const entryDescriptions: Record<string, string> = {
   'page.resume.list': '管理简历与版本',
   'page.internship.my': '提交并跟踪实习申请',
   'page.internship.approval': '审批学生实习申请',
-  'page.internship.log': '批阅实习日志',
   'page.interview.create': '开始模拟面试',
   'page.interview.history': '查看面试记录与报告',
   'page.policy.list': '浏览就业政策',
@@ -89,7 +88,8 @@ interface QuickEntry {
 const quickEntries = computed<QuickEntry[]>(() => {
   const entries: QuickEntry[] = []
   const collect = (node: MenuNode) => {
-    if (!node.path || node.path === '/') {
+    // 详情类页面带路径参数（如 /internship/:id），不能作为可直达的功能入口
+    if (!node.path || node.path === '/' || node.path.includes(':')) {
       return
     }
     entries.push({

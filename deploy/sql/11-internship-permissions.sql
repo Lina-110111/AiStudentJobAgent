@@ -22,7 +22,7 @@ INSERT INTO sys_permission (
     deleted
 )
 VALUES
-    ('menu.internship', '实习管理菜单', 'MENU', '/internship', NULL, NULL, 30, 1, 0),
+    ('menu.internship', '实习管理', 'MENU', '/internship', NULL, NULL, 30, 1, 0),
 
     ('page.internship.my', '我的实习页面', 'PAGE', '/internship/my', NULL, NULL, 60, 1, 0),
     ('page.internship.approval', '实习审批页面', 'PAGE', '/internship/approval', NULL, NULL, 61, 1, 0),
