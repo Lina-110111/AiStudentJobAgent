@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   ElButton,
   ElDatePicker,
@@ -24,7 +25,25 @@ import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppSearch from '@/components/common/AppSearch.vue'
 import type { OperationLogRow, OperationLogSummary } from '@/types/audit'
 
+// 项目没有全局注册 Element Plus（main.ts 只装 pinia/router），
+// 所以 v-loading 不会自动可用，这里把官方指令注册成本组件局部指令。
+const vLoading = ElLoading.directive
+
 const loading = ref(false)
+const route = useRoute()
+
+/**
+ * 是否"仅本人"视图：学生、企业 HR 走 /my/operation-logs，只看自己账号的操作。
+ * 真正的数据范围由后端按角色强制收敛，这里只影响文案和筛选项。
+ */
+const selfOnly = computed(() => route.meta.selfOnly === true)
+const pageTitle = computed(() => (selfOnly.value ? '我的操作记录' : '操作日志'))
+const pageDescription = computed(() =>
+  selfOnly.value
+    ? '你账号下每一次写操作的记录：做了什么、成功还是失败、耗时多少。出了问题时把 TraceId 报给管理员，就能直接定位到日志文件里的那一次请求。'
+    : '记录每一次写操作的操作人、结果、耗时和 TraceId。日志由 AOP 异步落库，只读不可改；排查线上问题时用 TraceId 就能把页面操作和运行日志、ELK 对上。'
+)
+
 const rows = ref<OperationLogRow[]>([])
 const total = ref(0)
 const summary = ref<OperationLogSummary>({
@@ -177,11 +196,11 @@ onMounted(reload)
 
 <template>
   <div class="page-shell">
-    <AppPageHeader
-      title="操作日志"
-      description="记录每一次写操作的操作人、结果、耗时和 TraceId。日志由 AOP 异步落库，只读不可改；排查线上问题时用 TraceId 就能把页面操作和运行日志、ELK 对上。"
-    >
+    <AppPageHeader :title="pageTitle" :description="pageDescription">
       <template #actions>
+        <el-tag :type="selfOnly ? 'warning' : 'success'" effect="plain">
+          数据范围：{{ selfOnly ? '仅本人' : '全部用户' }}
+        </el-tag>
         <AppButton :loading="loading" @click="reload">刷新</AppButton>
       </template>
     </AppPageHeader>
@@ -190,7 +209,7 @@ onMounted(reload)
       <div class="stat-card">
         <span class="stat-card__label">今日操作</span>
         <strong class="stat-card__value">{{ summary.todayTotal }}</strong>
-        <span class="stat-card__hint">累计 {{ summary.totalAll }} 条</span>
+        <span class="stat-card__hint">累计 {{ summary.totalAll }} 条{{ selfOnly ? '（仅本人）' : '' }}</span>
       </div>
       <div class="stat-card" :class="{ 'stat-card--danger': summary.todayFailed > 0 }">
         <span class="stat-card__label">今日失败</span>
@@ -239,7 +258,7 @@ onMounted(reload)
           <el-option label="失败" value="FAILURE" />
         </el-select>
       </el-form-item>
-      <el-form-item label="操作人ID">
+      <el-form-item v-if="!selfOnly" label="操作人ID">
         <el-input v-model.number="query.operatorUserId" clearable placeholder="全部" style="width: 120px" />
       </el-form-item>
       <el-form-item label="关键字">
@@ -264,12 +283,16 @@ onMounted(reload)
       :row-class-name="rowClassName"
       stripe
       border
-      empty-text="暂无日志，去别的页面做一次写操作就会有了"
+      :empty-text="
+        selfOnly
+          ? '暂无操作记录：目前文件上传、简历相关操作已接入日志打点，做过这些操作后这里就会出现记录'
+          : '暂无日志，去别的页面做一次写操作就会有了'
+      "
     >
       <el-table-column label="时间" width="170">
         <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
       </el-table-column>
-      <el-table-column label="操作人" min-width="130">
+      <el-table-column v-if="!selfOnly" label="操作人" min-width="130">
         <template #default="{ row }">
           <div class="operator">
             <span>{{ operatorLabel(row) }}</span>

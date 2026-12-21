@@ -15,6 +15,8 @@ declare module 'vue-router' {
     public?: boolean
     requiresAuth?: boolean
     permission?: string
+    /** 仅本人数据视图（操作日志：学生 / 企业 HR 只看自己的操作记录） */
+    selfOnly?: boolean
   }
 }
 

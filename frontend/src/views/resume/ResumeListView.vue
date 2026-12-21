@@ -10,6 +10,7 @@ import {
   ElMessage,
   ElMessageBox,
   ElPagination,
+  ElProgress,
   ElTable,
   ElTableColumn,
   ElTag,
@@ -30,6 +31,11 @@ import {
   RESUME_STATUS_OPTIONS,
   type ResumeListItem
 } from '@/types/resume'
+import {
+  chunkPhaseText,
+  uploadFileInChunks,
+  type ChunkUploadProgress
+} from '@/utils/chunkUpload'
 
 const route = useRoute()
 const router = useRouter()
@@ -61,6 +67,14 @@ const uploading = ref(false)
 const uploadTitle = ref('')
 const selectedFile = ref<File | null>(null)
 const fileList = ref<UploadUserFile[]>([])
+
+/** 分片上传进度（成员2：分片上传 / 断点续传 / 秒传） */
+const uploadProgress = ref<ChunkUploadProgress | null>(null)
+const progressPercent = computed(() => uploadProgress.value?.percent ?? 0)
+const progressText = computed(() =>
+  uploadProgress.value ? chunkPhaseText(uploadProgress.value) : ''
+)
+const isInstantUpload = computed(() => uploadProgress.value?.phase === 'instant')
 
 const parseLoadingId = ref<number | null>(null)
 
@@ -117,6 +131,7 @@ function openUpload() {
   uploadTitle.value = ''
   selectedFile.value = null
   fileList.value = []
+  uploadProgress.value = null
   uploadVisible.value = true
 }
 
@@ -143,8 +158,31 @@ async function submitUpload() {
     return
   }
   uploading.value = true
+  uploadProgress.value = null
   try {
-    const detail = await resumeApi.uploadResume(selectedFile.value, uploadTitle.value.trim() || undefined)
+    // 1. 分片上传到文件中心：算指纹 → 秒传判定 → 传分片（可续传）→ 合并校验
+    const record = await uploadFileInChunks(selectedFile.value, {
+      onProgress: (progress) => {
+        uploadProgress.value = progress
+      }
+    })
+    if (record.instant) {
+      ElMessage.success('秒传命中：该文件之前已上传过，直接复用，未重复保存')
+      // 停一下让用户看清“秒传成功”，再继续创建简历记录
+      await new Promise((resolve) => setTimeout(resolve, 1200))
+    }
+    // 2. 用 fileId 创建简历记录（服务端从文件中心复制一份给简历模块用）
+    // 秒传时保留“秒传成功”文案给用户看，普通分片上传则推进到最后一步
+    if (!record.instant) {
+      uploadProgress.value = {
+        phase: 'done',
+        percent: 100,
+        uploadedChunks: uploadProgress.value?.uploadedChunks ?? 0,
+        totalChunks: uploadProgress.value?.totalChunks ?? 0,
+        skippedChunks: uploadProgress.value?.skippedChunks ?? 0
+      }
+    }
+    const detail = await resumeApi.uploadResumeByFile(record.fileId, uploadTitle.value.trim() || undefined)
     uploadVisible.value = false
     if (detail.parseStatus === 'FAILED') {
       ElMessage.warning(detail.parseMessage || '文件已保存，但自动解析失败，可在详情页重新解析')
@@ -154,7 +192,7 @@ async function submitUpload() {
     await loadResumes()
     void router.push(`/resumes/${detail.id}`)
   } catch {
-    // 错误提示由请求拦截器统一处理
+    // 具体错误提示由请求拦截器统一弹出，这里保留进度条方便核对停在哪一步
   } finally {
     uploading.value = false
   }
@@ -312,7 +350,7 @@ onMounted(() => {
       v-model="uploadVisible"
       title="上传简历"
       width="560px"
-      confirm-text="上传并解析"
+      confirm-text="分片上传并解析"
       :confirm-loading="uploading"
       @confirm="submitUpload"
     >
@@ -331,6 +369,7 @@ onMounted(() => {
             drag
             :auto-upload="false"
             :limit="1"
+            :disabled="uploading"
             accept=".pdf,.doc,.docx,.txt"
             :on-change="handleFileChange"
             :on-remove="handleFileRemove"
@@ -338,9 +377,30 @@ onMounted(() => {
           >
             <div class="upload-hint">
               <p>将简历拖到此处，或点击选择文件</p>
-              <p class="upload-hint__sub">支持 PDF、DOC、DOCX、TXT，单个文件不超过 10 MB</p>
+              <p class="upload-hint__sub">
+                支持 PDF、DOC、DOCX、TXT，单个文件不超过 10 MB；文件按 5 MB 分片上传，支持秒传与断点续传
+              </p>
             </div>
           </el-upload>
+        </el-form-item>
+
+        <el-form-item v-if="uploadProgress" label="上传进度">
+          <div class="chunk-progress">
+            <el-progress
+              :percentage="progressPercent"
+              :status="isInstantUpload ? 'success' : undefined"
+              :stroke-width="10"
+            />
+            <p class="chunk-progress__text" :class="{ 'is-instant': isInstantUpload }">
+              {{ progressText }}
+            </p>
+            <p v-if="uploadProgress.totalChunks > 0" class="chunk-progress__meta">
+              分片总数 {{ uploadProgress.totalChunks }} · 已传 {{ uploadProgress.uploadedChunks }}
+              <span v-if="uploadProgress.skippedChunks > 0">
+                · 断点续传跳过 {{ uploadProgress.skippedChunks }}
+              </span>
+            </p>
+          </div>
         </el-form-item>
       </el-form>
     </AppDialog>
@@ -363,6 +423,28 @@ onMounted(() => {
 .upload-hint__sub {
   margin-top: 6px;
   color: var(--app-text-secondary);
+  font-size: 12px;
+}
+
+.chunk-progress {
+  width: 100%;
+}
+
+.chunk-progress__text {
+  margin-top: 8px;
+  color: var(--app-text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.chunk-progress__text.is-instant {
+  color: #079455;
+  font-weight: 600;
+}
+
+.chunk-progress__meta {
+  margin-top: 2px;
+  color: #98a2b3;
   font-size: 12px;
 }
 </style>

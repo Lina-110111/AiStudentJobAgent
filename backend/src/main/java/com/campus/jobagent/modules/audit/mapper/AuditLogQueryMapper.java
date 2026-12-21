@@ -84,15 +84,27 @@ public interface AuditLogQueryMapper {
             @Param("startAt") LocalDateTime startAt,
             @Param("endAt") LocalDateTime endAt);
 
+    /**
+     * 顶部统计。{@code operatorUserId} 非空时只统计该用户自己的日志
+     * （学生 / 企业 HR 只能看本人范围，统计口径必须跟着收敛，否则会泄露全校操作量）。
+     */
     @Select("""
+            <script>
             SELECT COUNT(*) AS totalAll,
-                   COALESCE(SUM(CASE WHEN created_at >= #{dayStart} THEN 1 ELSE 0 END), 0) AS todayTotal,
-                   COALESCE(SUM(CASE WHEN created_at >= #{dayStart}
+                   COALESCE(SUM(CASE WHEN created_at &gt;= #{dayStart} THEN 1 ELSE 0 END), 0) AS todayTotal,
+                   COALESCE(SUM(CASE WHEN created_at &gt;= #{dayStart}
                                       AND JSON_UNQUOTE(JSON_EXTRACT(detail_json, '$.success')) = 'false'
                                      THEN 1 ELSE 0 END), 0) AS todayFailed,
-                   COALESCE(ROUND(AVG(CASE WHEN created_at >= #{dayStart}
+                   COALESCE(ROUND(AVG(CASE WHEN created_at &gt;= #{dayStart}
                                            THEN CAST(JSON_EXTRACT(detail_json, '$.costMs') AS SIGNED) END), 1), 0) AS todayAvgCostMs
             FROM auth_operation_log
+            <where>
+                <if test="operatorUserId != null">
+                    AND operator_user_id = #{operatorUserId}
+                </if>
+            </where>
+            </script>
             """)
-    OperationLogSummary selectSummary(@Param("dayStart") LocalDateTime dayStart);
+    OperationLogSummary selectSummary(@Param("dayStart") LocalDateTime dayStart,
+                                      @Param("operatorUserId") Long operatorUserId);
 }

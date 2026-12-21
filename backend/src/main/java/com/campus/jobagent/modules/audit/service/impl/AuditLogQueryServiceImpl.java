@@ -10,6 +10,7 @@ import com.campus.jobagent.modules.audit.mapper.AuditLogQueryMapper;
 import com.campus.jobagent.modules.audit.service.AuditLogQueryService;
 import com.campus.jobagent.modules.audit.vo.OperationLogRow;
 import com.campus.jobagent.modules.audit.vo.OperationLogSummary;
+import com.campus.jobagent.security.JwtPrincipal;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -21,6 +22,13 @@ import java.util.List;
 
 /**
  * 操作日志中心查询实现（成员2：文件安全与日志）。
+ *
+ * <p><b>数据范围（服务端强制，不信任前端）</b>：
+ * <ul>
+ *   <li>{@code COLLEGE_ADMIN}、{@code COUNSELOR}：看全部日志，可按操作人筛选；</li>
+ *   <li>{@code HR}、{@code STUDENT}：只看自己账号产生的日志，前端传的
+ *       {@code operatorUserId} 被直接覆盖为当前登录用户。</li>
+ * </ul>
  */
 @Service
 public class AuditLogQueryServiceImpl implements AuditLogQueryService {
@@ -28,6 +36,9 @@ public class AuditLogQueryServiceImpl implements AuditLogQueryService {
     private static final DateTimeFormatter SPACE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final DateTimeFormatter MINUTE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static final int MAX_KEYWORD_LENGTH = 64;
+
+    /** 拥有全量可见范围的角色。 */
+    private static final List<String> FULL_SCOPE_ROLES = List.of("COLLEGE_ADMIN", "COUNSELOR");
 
     private final AuditLogQueryMapper auditLogQueryMapper;
 
@@ -37,7 +48,7 @@ public class AuditLogQueryServiceImpl implements AuditLogQueryService {
 
     @Override
     @Transactional(readOnly = true)
-    public PageResult<OperationLogRow> page(OperationLogQuery query) {
+    public PageResult<OperationLogRow> page(OperationLogQuery query, JwtPrincipal principal) {
         long pageNumber = query.page() == null ? 1 : query.page();
         long pageSize = query.size() == null ? 10 : query.size();
 
@@ -51,7 +62,7 @@ public class AuditLogQueryServiceImpl implements AuditLogQueryService {
 
         IPage<OperationLogRow> page = auditLogQueryMapper.selectLogPage(
                 new Page<>(pageNumber, pageSize),
-                query.operatorUserId(),
+                effectiveOperatorUserId(query, principal),
                 trimToNull(query.operationType()),
                 trimToNull(query.targetType()),
                 successFlag,
@@ -64,8 +75,11 @@ public class AuditLogQueryServiceImpl implements AuditLogQueryService {
 
     @Override
     @Transactional(readOnly = true)
-    public OperationLogSummary summary() {
-        OperationLogSummary summary = auditLogQueryMapper.selectSummary(LocalDate.now().atStartOfDay());
+    public OperationLogSummary summary(JwtPrincipal principal) {
+        // 只有本人范围时统计也跟着收敛，避免学生看到全校今日操作量
+        Long scopeUserId = hasFullScope(principal) ? null : requireUserId(principal);
+        OperationLogSummary summary = auditLogQueryMapper.selectSummary(
+                LocalDate.now().atStartOfDay(), scopeUserId);
         if (summary == null) {
             OperationLogSummary empty = new OperationLogSummary();
             empty.setTotalAll(0L);
@@ -75,6 +89,35 @@ public class AuditLogQueryServiceImpl implements AuditLogQueryService {
             return empty;
         }
         return summary;
+    }
+
+    @Override
+    public boolean hasFullScope(JwtPrincipal principal) {
+        if (principal == null) {
+            return false;
+        }
+        if (principal.roleCodes().stream().anyMatch(FULL_SCOPE_ROLES::contains)) {
+            return true;
+        }
+        return principal.roleCode() != null && FULL_SCOPE_ROLES.contains(principal.roleCode());
+    }
+
+    /**
+     * 计算真正生效的操作人条件：全量范围用前端传的值，本人范围强制成当前登录用户。
+     */
+    private Long effectiveOperatorUserId(OperationLogQuery query, JwtPrincipal principal) {
+        if (hasFullScope(principal)) {
+            return query.operatorUserId();
+        }
+        return requireUserId(principal);
+    }
+
+    private Long requireUserId(JwtPrincipal principal) {
+        if (principal == null || principal.userId() == null) {
+            // 已认证接口理论上拿不到 null；真拿不到就拒绝，绝不能退化成"查全部"
+            throw new BizException(ResultCode.UNAUTHORIZED, "无法确定当前登录用户，拒绝查询操作日志");
+        }
+        return principal.userId();
     }
 
     private String normalizeKeyword(String keyword) {

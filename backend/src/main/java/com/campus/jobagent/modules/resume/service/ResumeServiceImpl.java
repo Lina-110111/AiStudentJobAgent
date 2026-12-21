@@ -6,6 +6,8 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.campus.jobagent.common.api.ResultCode;
 import com.campus.jobagent.common.exception.BizException;
 import com.campus.jobagent.common.page.PageResult;
+import com.campus.jobagent.modules.file.service.FileService;
+import com.campus.jobagent.modules.file.vo.FileRecordView;
 import com.campus.jobagent.modules.resume.dto.DiagnoseRequest;
 import com.campus.jobagent.modules.resume.dto.ResumeContent;
 import com.campus.jobagent.modules.resume.dto.ResumeContentRequest;
@@ -86,6 +88,9 @@ public class ResumeServiceImpl implements ResumeService {
 
     private final ObjectMapper objectMapper;
 
+    /** 文件中心：分片上传后按 fileId 取回已落盘的文件内容。 */
+    private final FileService fileService;
+
     public ResumeServiceImpl(ResumeMapper resumeMapper,
                              ResumeVersionMapper versionMapper,
                              ResumeParseRecordMapper parseRecordMapper,
@@ -96,7 +101,8 @@ public class ResumeServiceImpl implements ResumeService {
                              ResumeDiagnosisEngine diagnosisEngine,
                              SysUserMapper sysUserMapper,
                              DataScopeService dataScopeService,
-                             ObjectMapper objectMapper) {
+                             ObjectMapper objectMapper,
+                             FileService fileService) {
         this.resumeMapper = resumeMapper;
         this.versionMapper = versionMapper;
         this.parseRecordMapper = parseRecordMapper;
@@ -108,6 +114,7 @@ public class ResumeServiceImpl implements ResumeService {
         this.sysUserMapper = sysUserMapper;
         this.dataScopeService = dataScopeService;
         this.objectMapper = objectMapper;
+        this.fileService = fileService;
     }
 
     @Override
@@ -159,6 +166,37 @@ public class ResumeServiceImpl implements ResumeService {
         requireRole(principal, RoleCode.STUDENT);
         String relativePath = fileStorage.store(file, principal.userId());
         String originalName = trimFileName(file.getOriginalFilename());
+
+        Resume resume = new Resume();
+        resume.setUserId(principal.userId());
+        resume.setTitle(resolveTitle(title, originalName));
+        resume.setFileName(originalName);
+        resume.setFileUrl(relativePath);
+        resume.setFileType(fileStorage.detectExtension(originalName));
+        resume.setStatus(ResumeStatus.DRAFT);
+        resumeMapper.insert(resume);
+
+        String failure = parseAndSave(resume);
+        if (failure != null) {
+            log.info("简历上传后自动解析失败，resumeId={}, 原因={}", resume.getId(), failure);
+        }
+        return buildDetail(resume, principal);
+    }
+
+    @Override
+    @Transactional
+    public ResumeDetailView uploadFromStoredFile(Long fileId, String title, JwtPrincipal principal) {
+        requireRole(principal, RoleCode.STUDENT);
+        if (fileId == null) {
+            throw new BizException(ResultCode.PARAM_INVALID, "缺少文件 id，请先完成分片上传");
+        }
+        FileRecordView record = fileService.getRecord(fileId);
+        if (record == null) {
+            throw new BizException(ResultCode.NOT_FOUND, "文件不存在或已被清理，请重新上传");
+        }
+        String relativePath = fileStorage.storeFromResource(
+                fileService.loadContent(fileId), record.fileName(), principal.userId());
+        String originalName = trimFileName(record.fileName());
 
         Resume resume = new Resume();
         resume.setUserId(principal.userId());
