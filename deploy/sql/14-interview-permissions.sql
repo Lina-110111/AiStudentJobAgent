@@ -52,15 +52,22 @@ ON DUPLICATE KEY UPDATE
     status = 1,
     deleted = 0;
 
--- 页面归属面试训练菜单
+-- 答题页与报告页不作为侧边栏菜单展示：创建训练后自动进入答题页，答题完成进入报告页。
+-- 这里只把 parent_id 置空（脱离菜单树），权限记录本身保留，路由守卫与按钮校验仍可用。
+UPDATE sys_permission
+SET parent_id = NULL
+WHERE permission_code IN (
+    'page.interview.room',
+    'page.interview.report'
+);
+
+-- 页面归属面试训练菜单（仅创建页与历史页作为菜单入口）
 UPDATE sys_permission child
 JOIN sys_permission parent
     ON parent.permission_code = 'menu.interview'
 SET child.parent_id = parent.id
 WHERE child.permission_code IN (
     'page.interview.create',
-    'page.interview.room',
-    'page.interview.report',
     'page.interview.history'
 );
 
