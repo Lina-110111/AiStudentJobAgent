@@ -61,6 +61,22 @@ public class ResumeController {
         return Result.ok("简历上传成功", resumeService.upload(file, title, principal));
     }
 
+    /**
+     * 分片上传完成后，用文件中心的 fileId 创建简历（成员2：文件安全与日志 接入点）。
+     *
+     * <p>前端先把文件切块传到 {@code /api/v1/files/chunk/*}（支持秒传、断点续传），
+     * 拿到 fileId 再调本接口入库，浏览器只上传一次字节。
+     */
+    @PostMapping("/upload-by-file")
+    @PreAuthorize("hasAuthority('api.resume.upload')")
+    @OperationLog(module = "resume", action = "UPLOAD_RESUME_FROM_FILE", targetType = "resume",
+            description = "分片上传后按文件 id 创建简历")
+    public Result<ResumeDetailView> uploadByFile(@RequestParam("fileId") Long fileId,
+                                                 @RequestParam(value = "title", required = false) String title,
+                                                 @AuthenticationPrincipal JwtPrincipal principal) {
+        return Result.ok("简历上传成功", resumeService.uploadFromStoredFile(fileId, title, principal));
+    }
+
     @GetMapping("/page")
     @PreAuthorize("hasAuthority('api.resume.page')")
     public Result<PageResult<ResumeListItemView>> page(@ModelAttribute ResumeQuery query,
