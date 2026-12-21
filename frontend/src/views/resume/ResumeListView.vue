@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ElAlert,
@@ -9,8 +9,10 @@ import {
   ElLoading,
   ElMessage,
   ElMessageBox,
+  ElOption,
   ElPagination,
   ElProgress,
+  ElSelect,
   ElTable,
   ElTableColumn,
   ElTag,
@@ -20,6 +22,7 @@ import {
 } from 'element-plus'
 
 import { resumeApi } from '@/api/resume'
+import { usersApi } from '@/api/users'
 import AppButton from '@/components/common/AppButton.vue'
 import AppDialog from '@/components/common/AppDialog.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
@@ -31,6 +34,7 @@ import {
   RESUME_STATUS_OPTIONS,
   type ResumeListItem
 } from '@/types/resume'
+import type { UserListItem } from '@/types/user'
 import {
   chunkPhaseText,
   uploadFileInChunks,
@@ -47,11 +51,53 @@ const canDelete = computed(() => authStore.hasPermission('button.resume.delete')
 const isStudent = computed(() => authStore.hasRole('STUDENT'))
 
 /** 辅导员 / 院系管理员进入时通过 ?studentId= 指定学生，后端按数据范围校验 */
-const studentId = computed(() => {
-  const parsed = Number(route.query.studentId)
+function parseStudentId(value: unknown) {
+  const parsed = Number(value)
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined
-})
+}
+
+const studentId = ref<number | undefined>(parseStudentId(route.query.studentId))
 const needStudent = computed(() => !isStudent.value && !studentId.value)
+
+/** 学生下拉：辅导员 / 院系管理员按数据范围搜索学生后查看其简历 */
+const studentOptions = ref<UserListItem[]>([])
+const studentLoading = ref(false)
+
+async function loadStudentOptions(keyword = '') {
+  if (isStudent.value) {
+    return
+  }
+  studentLoading.value = true
+  try {
+    const result = await usersApi.page({
+      page: 1,
+      size: 20,
+      roleCode: 'STUDENT',
+      realName: keyword.trim() || undefined
+    })
+    studentOptions.value = result.records
+  } catch {
+    studentOptions.value = []
+  } finally {
+    studentLoading.value = false
+  }
+}
+
+function handleStudentChange(value: number | undefined) {
+  const query: Record<string, string> = {}
+  Object.entries(route.query).forEach(([key, item]) => {
+    if (typeof item === 'string' && key !== 'studentId') {
+      query[key] = item
+    }
+  })
+  if (value) {
+    query.studentId = String(value)
+  }
+  page.value = 1
+  void router.replace({ query })
+  // v-model 已先更新 studentId，路由 watch 会判定为同一个学生，这里直接触发加载
+  void loadResumes()
+}
 
 const vLoading = ElLoading.directive
 
@@ -240,7 +286,22 @@ function openEdit(row: ResumeListItem) {
 
 onMounted(() => {
   void loadResumes()
+  void loadStudentOptions()
 })
+
+/** 从学生管理页带 ?studentId= 跳进来时同步筛选并刷新列表 */
+watch(
+  () => route.query.studentId,
+  (value) => {
+    const next = parseStudentId(value)
+    if (next === studentId.value) {
+      return
+    }
+    studentId.value = next
+    page.value = 1
+    void loadResumes()
+  }
+)
 </script>
 
 <template>
@@ -260,6 +321,26 @@ onMounted(() => {
     </AppPageHeader>
 
     <AppSearch :loading="loading" @search="handleSearch" @reset="handleReset">
+      <el-form-item v-if="!isStudent" label="学生">
+        <el-select
+          v-model="studentId"
+          filterable
+          remote
+          clearable
+          :remote-method="loadStudentOptions"
+          :loading="studentLoading"
+          placeholder="搜索姓名，选择要查看的学生"
+          style="width: 260px"
+          @change="handleStudentChange"
+        >
+          <el-option
+            v-for="item in studentOptions"
+            :key="item.userId"
+            :label="`${item.realName}（${item.username}）`"
+            :value="item.userId"
+          />
+        </el-select>
+      </el-form-item>
       <el-form-item label="关键词">
         <el-input v-model="keyword" placeholder="简历标题 / 原文件名" clearable style="width: 240px" />
       </el-form-item>
@@ -271,7 +352,7 @@ onMounted(() => {
       show-icon
       :closable="false"
       title="请先选择学生"
-      description="辅导员与院系管理员只能查看数据范围内学生的简历，请从学生列表点击「简历」进入。"
+      description="辅导员与院系管理员只能查看数据范围内学生的简历，请在上方「学生」下拉中选择要查看的学生。"
       style="margin-bottom: 12px"
     />
 

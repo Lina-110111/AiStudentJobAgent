@@ -6,7 +6,9 @@ import type {
   LoginLogSummary,
   OperationLogQueryParams,
   OperationLogRow,
-  OperationLogSummary
+  OperationLogSummary,
+  SecurityEventQueryParams,
+  SecuritySummary
 } from '@/types/audit'
 import type { PageResult } from '@/types/api'
 
@@ -22,5 +24,18 @@ export const auditApi = {
   },
   loginSummary() {
     return http.get<LoginLogSummary>('/audit/login-logs/summary')
+  }
+}
+
+/** 安全日志（成员2：/admin/auth-logs，仅院系管理员；接口路径与库里的权限行一致） */
+export const securityLogApi = {
+  loginAudit(params: SecurityEventQueryParams) {
+    return http.get<PageResult<LoginLogRow>>('/auth/logs/login', { params })
+  },
+  failedOperations(params: SecurityEventQueryParams) {
+    return http.get<PageResult<OperationLogRow>>('/auth/logs/operations', { params })
+  },
+  summary() {
+    return http.get<SecuritySummary>('/auth/logs/summary')
   }
 }
