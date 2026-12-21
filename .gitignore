@@ -58,3 +58,5 @@ desktop.ini
 *.bak
 *.swp
 *.zip
+# 全文检索模块（成员3）：IK 中文分词插件 ZIP 随仓库分发，保证干净环境可离线构建；其余 zip 仍忽略
+!deploy/elasticsearch/plugins/elasticsearch-analysis-ik-8.15.0.zip

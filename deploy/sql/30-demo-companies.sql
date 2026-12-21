@@ -1,9 +1,13 @@
 -- ============================================================
 -- 30-demo-companies.sql
--- 用途：补充演示企业数据，供企业 HR 账号选择“所属企业”、岗位与实习选择企业
--- 前置：已执行 02-create-tables.sql、03-init-basic-data.sql
+-- 用途：补充演示企业数据，供岗位与实习选择企业；并将演示 HR（hr_demo）
+--       归属到全部演示企业，保证学生选择任一演示企业提交实习申请后，
+--       HR 待办都能按企业范围看到并审批
+-- 前置：已执行 02-create-tables.sql、03-init-basic-data.sql；
+--       HR 归属段依赖 17-demo-accounts.sql 已创建 hr_demo（账号未建时
+--       该段子查询为空、不写入，不影响企业插入）
 -- 环境：仅限本地开发与课堂演示，禁止用于生产环境
--- 注意：本脚本可重复执行（按 company_code 幂等，不会产生重复企业）
+-- 注意：本脚本可重复执行（企业按 company_code、归属按唯一键幂等）
 --       原“演示企业”保留，因已有岗位与实习申请引用其 company_id
 -- ============================================================
 
@@ -33,6 +37,28 @@ ON DUPLICATE KEY UPDATE
     description  = VALUES(description),
     status       = 1,
     deleted      = 0;
+
+-- 演示 HR 企业归属：将 hr_demo 绑定到上述全部演示企业。
+-- 按 company_code 关联，不依赖固定自增 ID；唯一键 (company_id, user_id) 幂等。
+-- 若 hr_demo 尚未创建（未执行 17-demo-accounts.sql），子查询为空、不写入。
+INSERT INTO company_user (company_id, user_id, position_name, status, deleted)
+SELECT c.id, user_row.id, '招聘专员', 1, 0
+FROM company c
+CROSS JOIN sys_user user_row
+WHERE user_row.username = 'hr_demo'
+  AND user_row.deleted = 0
+  AND c.deleted = 0
+  AND c.company_code IN (
+      'DEMO_COMPANY',
+      'CF_TECH_001', 'CF_TECH_002', 'CF_FIN_001', 'CF_MFG_001',
+      'CF_EDU_001', 'CF_MED_001', 'CF_LOG_001', 'CF_ENG_001',
+      'CF_NET_001', 'CF_GAME_001', 'CF_TECH_003', 'CF_TECH_004',
+      'CF_TECH_005', 'CF_TECH_006'
+  )
+ON DUPLICATE KEY UPDATE
+    position_name = VALUES(position_name),
+    status        = 1,
+    deleted       = 0;
 
 -- 执行后请清理岗位模块的企业下拉缓存（30 分钟 TTL），或等待其自然过期
 -- Redis 键：jobagent:job:companies
