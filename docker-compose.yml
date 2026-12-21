@@ -107,6 +107,9 @@ services:
       - ./deploy/sql/26-file-upload.sql:/docker-entrypoint-initdb.d/26-file-upload.sql:ro
       - ./deploy/sql/27-behavior-recommend.sql:/docker-entrypoint-initdb.d/27-behavior-recommend.sql:ro
       - ./deploy/sql/28-behavior-permissions.sql:/docker-entrypoint-initdb.d/28-behavior-permissions.sql:ro
+      # 30 扩充演示企业并将 hr_demo 归属到全部演示企业；依赖 17 账号、19 范围，
+      # 挂载为 29，使其在 28 之后、12 实习演示单之前执行。
+      - ./deploy/sql/30-demo-companies.sql:/docker-entrypoint-initdb.d/29-demo-companies.sql:ro
       # 12 依赖 19 的学生档案/带班关系、10 的审批流定义，且应在 20-23
       # 表结构变更之后写入；挂载为 30，使其在全部核心脚本后执行。
       - ./deploy/sql/12-internship-demo.sql:/docker-entrypoint-initdb.d/30-internship-demo.sql:ro
