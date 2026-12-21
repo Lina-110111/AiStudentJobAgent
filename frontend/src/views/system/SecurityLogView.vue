@@ -122,6 +122,7 @@ function resetLoginQuery() {
 const operationLoading = ref(false)
 const operationLoaded = ref(false)
 const operationRows = ref<OperationLogRow[]>([])
+const operationTotal = ref(0)
 const operationQuery = reactive({
   page: 1,
   size: 10,
