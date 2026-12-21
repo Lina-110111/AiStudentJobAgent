@@ -80,8 +80,22 @@ UPDATE sys_permission SET sort_no = 22 WHERE permission_code = 'menu.job';
 UPDATE sys_permission SET sort_no = 31 WHERE permission_code = 'menu.dashboard';
 UPDATE sys_permission SET sort_no = 32 WHERE permission_code = 'menu.internship';
 
--- 5.3 校验：查看一级菜单最终顺序
+-- 5.3 页面权限显示名去掉冗余的「页面」后缀（数据字典管理、首页等不含该后缀的不受影响）
+UPDATE sys_permission
+SET permission_name = REPLACE(permission_name, '页面', '')
+WHERE permission_type = 'PAGE' AND permission_name LIKE '%页面%';
+
+-- 5.4 分组名去掉冗余的「菜单」后缀
+UPDATE sys_permission SET permission_name = '实习管理' WHERE permission_code = 'menu.internship';
+
+-- 5.5 校验：查看一级菜单最终顺序
 SELECT p.permission_code, p.permission_name, p.sort_no
 FROM sys_permission p
 WHERE p.permission_type = 'MENU' AND p.parent_id IS NULL AND p.status = 1
 ORDER BY p.sort_no, p.id;
+
+-- 5.6 校验：查看所有页面显示名
+SELECT p.permission_code, p.permission_name, p.resource_path
+FROM sys_permission p
+WHERE p.permission_type = 'PAGE' AND p.status = 1
+ORDER BY p.parent_id, p.sort_no, p.id;
