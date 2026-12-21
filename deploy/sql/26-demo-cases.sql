@@ -144,6 +144,19 @@ ORDER BY j.id LIMIT 1 OFFSET 1;
 -- 四、实习：日志 2 条 + 三方评价 2 条
 -- 依赖已有实习申请（12-internship-demo.sql 或 19-demo-scope-data.sql）
 -- ============================================================
+-- 若演示账号还没有实习申请，先创建一条，保证日志与评价有归属
+INSERT INTO internship_application
+(student_id, company_name, position_name, mentor_id, mentor_name, counselor_id,
+ start_date, end_date, description, status)
+SELECT @studentId, '杭州云启科技有限公司', 'Java后端开发实习生', @hrId, '演示企业HR', @counselorId,
+       DATE_SUB(CURDATE(), INTERVAL 20 DAY), DATE_ADD(CURDATE(), INTERVAL 70 DAY),
+       '参与企业级就业服务平台后端开发，负责实时通知与面试训练模块，按周提交实习日志并参加周会。',
+       'IN_REVIEW'
+WHERE @studentId IS NOT NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM internship_application WHERE student_id = @studentId AND deleted = 0
+  );
+
 SET @internshipId = (
     SELECT id FROM internship_application
     WHERE student_id = @studentId AND deleted = 0
