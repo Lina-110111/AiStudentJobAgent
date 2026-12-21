@@ -378,7 +378,8 @@ onMounted(() => {
             <div class="upload-hint">
               <p>将简历拖到此处，或点击选择文件</p>
               <p class="upload-hint__sub">
-                支持 PDF、DOC、DOCX、TXT，单个文件不超过 10 MB；文件按 5 MB 分片上传，支持秒传与断点续传
+                支持 PDF、DOC、DOCX、TXT，单个文件不超过 10 MB；文件按 5 MB 分片上传，支持秒传与断点续传；
+                服务端按文件头校验真实格式，改后缀无法绕过
               </p>
             </div>
           </el-upload>
