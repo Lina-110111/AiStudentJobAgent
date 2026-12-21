@@ -6,6 +6,7 @@
 #   ./start.sh            启动前后端
 #   ./start.sh backend    只启动后端
 #   ./start.sh frontend   只启动前端
+# Docker 统一部署: docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --build
 # 日志: logs/backend.log  logs/frontend.log
 # 停止: ./stop.sh
 # =====================================================================
@@ -28,18 +29,26 @@ FRONTEND_PORT="${FRONTEND_PORT:-5173}"
 BACKEND_PORT="${BACKEND_PORT:-8080}"
 
 # ---------- JDK / Maven ----------
-JAVA_HOME="${JAVA_HOME:-/Users/zyl/Library/Java/JavaVirtualMachines/jbr-17.0.14/Contents/Home}"
-MVN="${MVN:-/Applications/IntelliJ IDEA.app/Contents/plugins/maven-plugin/lib/maven3/bin/mvn}"
-export JAVA_HOME
-export PATH="$JAVA_HOME/bin:$PATH"
+if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then
+  JAVA_BIN="$JAVA_HOME/bin/java"
+else
+  JAVA_BIN="$(command -v java 2>/dev/null || true)"
+fi
 
-if [ ! -x "$JAVA_HOME/bin/java" ]; then
-  echo "❌ JAVA_HOME 不可执行: $JAVA_HOME/bin/java（请在 .env.local 里修正）" >&2
+if [ -z "$JAVA_BIN" ] || [ ! -x "$JAVA_BIN" ]; then
+  echo "❌ 未找到 JDK 17。请安装 JDK 17，或设置可执行的 JAVA_HOME。" >&2
   exit 1
 fi
-JAVA_VER=$("$JAVA_HOME/bin/java" -version 2>&1 | head -1 | sed -E 's/.*version "([0-9]+).*/\1/')
+
+MVN_BIN="${MVN:-$(command -v mvn 2>/dev/null || true)}"
+if [ -z "$MVN_BIN" ]; then
+  echo "❌ 未找到 Maven。请将 Maven 3.9.x 加入 PATH，或通过 MVN 环境变量指定。" >&2
+  exit 1
+fi
+
+JAVA_VER=$("$JAVA_BIN" -version 2>&1 | head -1 | sed -E 's/.*version "([0-9]+).*/\1/')
 if [ "$JAVA_VER" != "17" ]; then
-  echo "❌ 需要 JDK17，当前 $JAVA_HOME 是 JDK$JAVA_VER" >&2
+  echo "❌ 需要 JDK 17，当前 $JAVA_BIN 是 JDK$JAVA_VER" >&2
   exit 1
 fi
 
@@ -91,9 +100,9 @@ start_backend() {
   if proc_on_port "$BACKEND_PORT" 'java'; then
     echo "⚠ $BACKEND_PORT 已有后端 java 在运行，跳过启动"; return 0
   fi
-  echo "→ 启动后端（$BACKEND_PORT），日志: logs/backend.log ..."
+  echo "→ 启动后端（${BACKEND_PORT}），日志: logs/backend.log ..."
   cd "$ROOT/backend"
-  SERVER_PORT="$BACKEND_PORT" nohup "$MVN" spring-boot:run -DskipTests -q > "$ROOT/logs/backend.log" 2>&1 < /dev/null &
+  SERVER_PORT="$BACKEND_PORT" nohup "$MVN_BIN" spring-boot:run -DskipTests -q > "$ROOT/logs/backend.log" 2>&1 < /dev/null &
   echo $! > "$ROOT/logs/backend.pid"
   disown 2>/dev/null || true
   cd "$ROOT"
@@ -139,7 +148,8 @@ echo ""
 echo "=============================="
 echo "✅ 启动完成"
 echo "   访问:  http://localhost:$FRONTEND_PORT"
-echo "   测试账号: admin_demo / 123456  （学生: student_demo / 123456）"
+echo "   演示账号: 见 deploy/sql/17-demo-accounts.sql"
+echo "   Docker 启动: docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --build"
 echo "   看日志: tail -f logs/backend.log  |  tail -f logs/frontend.log"
 echo "   停止:   ./stop.sh"
 echo "=============================="

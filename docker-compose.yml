@@ -1,5 +1,64 @@
 name: ai-student-job-agent
 
+x-backend-env: &backend-env
+  TZ: Asia/Shanghai
+  SERVER_PORT: 8080
+  DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-ai_student_job_agent}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+  DB_USERNAME: ${MYSQL_USER:-jobagent}
+  DB_PASSWORD: ${MYSQL_PASSWORD:?请在未提交的 .env 中设置 MYSQL_PASSWORD}
+  ES_URIS: http://elasticsearch:9200
+  KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+  KAFKA_NOTIFICATION_TOPIC: ${KAFKA_NOTIFICATION_TOPIC:-jobagent.notification}
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  REDIS_PASSWORD: ${REDIS_PASSWORD:?请设置 REDIS_PASSWORD}
+  REDIS_DATABASE: "0"
+  JWT_SECRET: ${JWT_SECRET:?请在未提交的 .env 中设置 JWT_SECRET}
+  JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-720}
+  JWT_ISSUER: ${JWT_ISSUER:-ai-student-job-agent}
+  APP_SECURITY_HMAC_SECRET: ${APP_SECURITY_HMAC_SECRET:?请在未提交的 .env 中设置 APP_SECURITY_HMAC_SECRET}
+  CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8088}
+  SPRING_MAIL_USERNAME: ${SPRING_MAIL_USERNAME:-}
+  SPRING_MAIL_PASSWORD: ${SPRING_MAIL_PASSWORD:-}
+  AI_BASE_URL: ${AI_BASE_URL:-https://api.deepseek.com}
+  AI_API_KEY: ${AI_API_KEY:-}
+  AI_MODEL: ${AI_MODEL:-deepseek-chat}
+  AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-20}
+  SERVER_FORWARD_HEADERS_STRATEGY: framework
+  APP_UPLOAD_RESUME_DIR: /app/uploads/resume
+  APP_UPLOAD_FILE_DIR: /app/uploads/file
+  JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=75.0}
+
+x-backend-common: &backend-common
+  build:
+    context: ./backend
+    dockerfile: Dockerfile
+  image: ai-student-job-agent-backend:local
+  restart: unless-stopped
+  volumes:
+    - resume_uploads:/app/uploads/resume
+    - file_uploads:/app/uploads/file
+    - backend_logs:/app/logs
+  depends_on:
+    mysql:
+      condition: service_healthy
+    elasticsearch:
+      condition: service_healthy
+    kafka:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  healthcheck:
+    test:
+      - CMD-SHELL
+      - curl -fsS http://127.0.0.1:8080/api/v1/health >/dev/null
+    interval: 15s
+    timeout: 5s
+    retries: 10
+    start_period: 30s
+  networks:
+    - jobagent_net
+
 services:
   mysql:
     image: mysql:8.4
@@ -9,6 +68,7 @@ services:
       - --collation-server=utf8mb4_0900_ai_ci
     environment:
       TZ: Asia/Shanghai
+      LANG: C.UTF-8
       MYSQL_DATABASE: ${MYSQL_DATABASE:-ai_student_job_agent}
       MYSQL_USER: ${MYSQL_USER:-jobagent}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在未提交的 .env 中设置 MYSQL_PASSWORD}
@@ -22,6 +82,9 @@ services:
       - ./deploy/sql/03-init-basic-data.sql:/docker-entrypoint-initdb.d/03-init-basic-data.sql:ro
       - ./deploy/sql/04-auth-rbac.sql:/docker-entrypoint-initdb.d/04-auth-rbac.sql:ro
       - ./deploy/sql/05-user-management-permissions.sql:/docker-entrypoint-initdb.d/05-user-management-permissions.sql:ro
+      # 17 原编号在 08 之后，但 08 的演示岗位要求 sys_user 已存在；
+      # 挂载为 05z 使其在角色/权限初始化后、06/08 业务种子前执行。
+      - ./deploy/sql/17-demo-accounts.sql:/docker-entrypoint-initdb.d/05z-demo-accounts.sql:ro
       - ./deploy/sql/06-policy-dashboard.sql:/docker-entrypoint-initdb.d/06-policy-dashboard.sql:ro
       - ./deploy/sql/07-policy-dashboard-permissions.sql:/docker-entrypoint-initdb.d/07-policy-dashboard-permissions.sql:ro
       - ./deploy/sql/08-job-matching.sql:/docker-entrypoint-initdb.d/08-job-matching.sql:ro
@@ -33,12 +96,20 @@ services:
       - ./deploy/sql/15-resume.sql:/docker-entrypoint-initdb.d/15-resume.sql:ro
       - ./deploy/sql/16-resume-permissions.sql:/docker-entrypoint-initdb.d/16-resume-permissions.sql:ro
       - ./deploy/sql/18-dashboard-personal-permission.sql:/docker-entrypoint-initdb.d/18-dashboard-personal-permission.sql:ro
+      # 19 依赖 17 创建的四个账号，并补齐学生档案/带班/企业/院系范围。
+      - ./deploy/sql/19-demo-scope-data.sql:/docker-entrypoint-initdb.d/19-demo-scope-data.sql:ro
       - ./deploy/sql/20-internship-company-job.sql:/docker-entrypoint-initdb.d/20-internship-company-job.sql:ro
       - ./deploy/sql/21-cross-module-relations.sql:/docker-entrypoint-initdb.d/21-cross-module-relations.sql:ro
       - ./deploy/sql/22-interview-job.sql:/docker-entrypoint-initdb.d/22-interview-job.sql:ro
       - ./deploy/sql/23-rbac-admin-menu-dictionary.sql:/docker-entrypoint-initdb.d/23-rbac-admin-menu-dictionary.sql:ro
       - ./deploy/sql/24-search-permissions.sql:/docker-entrypoint-initdb.d/24-search-permissions.sql:ro
       - ./deploy/sql/25-realtime-notification.sql:/docker-entrypoint-initdb.d/25-realtime-notification.sql:ro
+      - ./deploy/sql/26-file-upload.sql:/docker-entrypoint-initdb.d/26-file-upload.sql:ro
+      - ./deploy/sql/27-behavior-recommend.sql:/docker-entrypoint-initdb.d/27-behavior-recommend.sql:ro
+      - ./deploy/sql/28-behavior-permissions.sql:/docker-entrypoint-initdb.d/28-behavior-permissions.sql:ro
+      # 12 依赖 19 的学生档案/带班关系、10 的审批流定义，且应在 20-23
+      # 表结构变更之后写入；挂载为 30，使其在全部核心脚本后执行。
+      - ./deploy/sql/12-internship-demo.sql:/docker-entrypoint-initdb.d/30-internship-demo.sql:ro
     healthcheck:
       test:
         - CMD-SHELL
@@ -114,17 +185,20 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: redis-server --save 60 1 --loglevel warning ${REDIS_PASSWORD:+--requirepass $$REDIS_PASSWORD}
+    command:
+      - sh
+      - -c
+      - 'exec redis-server --save 60 1 --loglevel warning $${REDIS_PASSWORD:+--requirepass "$$REDIS_PASSWORD"}'
     environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?请设置 REDIS_PASSWORD}
     ports:
-      - "${REDIS_HOST_PORT:-6378}:6379"
+      - "127.0.0.1:${REDIS_HOST_PORT:-6378}:6379"
     volumes:
       - redis_data:/data
     healthcheck:
       test:
         - CMD-SHELL
-        - redis-cli ${REDIS_PASSWORD:+-a $$REDIS_PASSWORD} ping | grep -q PONG
+        - 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG'
       interval: 10s
       timeout: 5s
       retries: 12
@@ -133,64 +207,18 @@ services:
       - jobagent_net
 
   backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    image: ai-student-job-agent-backend:local
-    restart: unless-stopped
+    <<: *backend-common
     environment:
-      TZ: Asia/Shanghai
-      SERVER_PORT: 8080
-      DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-ai_student_job_agent}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
-      DB_USERNAME: ${MYSQL_USER:-jobagent}
-      DB_PASSWORD: ${MYSQL_PASSWORD:?请在未提交的 .env 中设置 MYSQL_PASSWORD}
-      ES_URIS: http://elasticsearch:9200
-      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      KAFKA_NOTIFICATION_TOPIC: ${KAFKA_NOTIFICATION_TOPIC:-jobagent.notification}
-      INSTANCE_ID: ${INSTANCE_ID:-backend-1}
-      REDIS_HOST: redis
-      REDIS_PORT: "6379"
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      REDIS_DATABASE: "0"
-      JWT_SECRET: ${JWT_SECRET:?请在未提交的 .env 中设置 JWT_SECRET}
-      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-720}
-      JWT_ISSUER: ${JWT_ISSUER:-ai-student-job-agent}
-      APP_SECURITY_HMAC_SECRET: ${APP_SECURITY_HMAC_SECRET:?请在未提交的 .env 中设置 APP_SECURITY_HMAC_SECRET}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8088}
-      SPRING_MAIL_USERNAME: ${SPRING_MAIL_USERNAME:-}
-      SPRING_MAIL_PASSWORD: ${SPRING_MAIL_PASSWORD:-}
-      AI_BASE_URL: ${AI_BASE_URL:-https://api.deepseek.com}
-      AI_API_KEY: ${AI_API_KEY:-}
-      AI_MODEL: ${AI_MODEL:-deepseek-chat}
-      AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-20}
-      SERVER_FORWARD_HEADERS_STRATEGY: framework
-      APP_UPLOAD_RESUME_DIR: /app/uploads/resume
-      LOGGING_FILE_NAME: /app/logs/backend.log
-      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=75.0}
-    ports:
-      - "${BACKEND_HOST_PORT:-8080}:8080"
-    volumes:
-      - resume_uploads:/app/uploads/resume
-      - backend_logs:/app/logs
-    depends_on:
-      mysql:
-        condition: service_healthy
-      elasticsearch:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - curl -fsS http://127.0.0.1:8080/api/v1/health >/dev/null
-      interval: 15s
-      timeout: 5s
-      retries: 10
-      start_period: 30s
-    networks:
-      - jobagent_net
+      <<: *backend-env
+      INSTANCE_ID: backend-1
+      LOGGING_FILE_NAME: /app/logs/backend-1.log
+
+  backend-2:
+    <<: *backend-common
+    environment:
+      <<: *backend-env
+      INSTANCE_ID: backend-2
+      LOGGING_FILE_NAME: /app/logs/backend-2.log
 
   frontend:
     build:
@@ -202,6 +230,8 @@ services:
       - "${FRONTEND_HOST_PORT:-8088}:80"
     depends_on:
       backend:
+        condition: service_healthy
+      backend-2:
         condition: service_healthy
     healthcheck:
       test:
@@ -217,6 +247,7 @@ services:
 volumes:
   mysql_data:
   resume_uploads:
+  file_uploads:
   backend_logs:
   es_data:
   kafka_data:

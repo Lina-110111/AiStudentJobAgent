@@ -16,23 +16,35 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -101,6 +113,7 @@ class CaptchaServiceImplTest {
 
         assertThrows(BizException.class,
                 () -> captchaService.verify("one-time", CaptchaScene.LOGIN, "7"));
+        verify(challengeMapper, times(1)).recordAttempt(challenge.getId(), true);
     }
 
     @Test
@@ -143,26 +156,157 @@ class CaptchaServiceImplTest {
     }
 
     @Test
-    void redisHitVerifiesCorrectAnswerAndEvictsKey() {
+    void redisHitVerifiesCorrectAnswerConsumesDatabaseAndEvictsKey() {
         CaptchaCredential cred = redisCredential("redis-ok", CaptchaScene.LOGIN, "7");
         when(cacheService.get(anyString(), eq(CaptchaCredential.class))).thenReturn(cred);
+        when(challengeMapper.recordAttemptByChallengeId("redis-ok", true)).thenReturn(1);
 
         captchaService.verify("redis-ok", CaptchaScene.LOGIN, "7");
 
         verify(cacheService).evict(anyString());
         verify(challengeMapper, never()).recordAttempt(any(), anyBoolean());
+        verify(challengeMapper).recordAttemptByChallengeId("redis-ok", true);
     }
 
     @Test
-    void redisHitWrongAnswerWritesBackAttempt() {
+    void redisHitWrongAnswerRecordsFailedAttemptAndEvictsKey() {
         CaptchaCredential cred = redisCredential("redis-wrong", CaptchaScene.LOGIN, "7");
         when(cacheService.get(anyString(), eq(CaptchaCredential.class))).thenReturn(cred);
+        when(challengeMapper.recordAttemptByChallengeId("redis-wrong", false)).thenReturn(1);
 
         assertThrows(BizException.class,
                 () -> captchaService.verify("redis-wrong", CaptchaScene.LOGIN, "8"));
 
-        verify(cacheService).put(anyString(), eq(cred), any(Duration.class));
+        verify(challengeMapper).recordAttemptByChallengeId("redis-wrong", false);
+        verify(challengeMapper, never()).recordAttemptByChallengeId("redis-wrong", true);
         verify(challengeMapper, never()).recordAttempt(any(), anyBoolean());
+        verify(cacheService).evict(anyString());
+        verify(cacheService, never()).put(anyString(), any(), any(Duration.class));
+    }
+
+    @Test
+    void redisKeyDeletedFallsBackToDatabaseCannotReplay() {
+        AuthCaptchaChallenge challenge = challenge(
+                "fallback-once", CaptchaScene.LOGIN, "7",
+                LocalDateTime.now(CLOCK).plusMinutes(1));
+        when(cacheService.get(anyString(), eq(CaptchaCredential.class))).thenReturn(null);
+        when(challengeMapper.findUsableByChallengeId("fallback-once"))
+                .thenReturn(challenge)
+                .thenReturn(null);
+        when(challengeMapper.recordAttempt(challenge.getId(), true)).thenReturn(1);
+
+        captchaService.verify("fallback-once", CaptchaScene.LOGIN, "7");
+        assertThrows(BizException.class,
+                () -> captchaService.verify("fallback-once", CaptchaScene.LOGIN, "7"));
+
+        verify(challengeMapper, times(1)).recordAttempt(challenge.getId(), true);
+        verify(challengeMapper, never()).recordAttemptByChallengeId(anyString(), anyBoolean());
+    }
+
+    @Test
+    void redisHitRejectsWhenAtomicDatabaseConsumptionLosesRace() {
+        CaptchaCredential cred = redisCredential("redis-lost-race", CaptchaScene.LOGIN, "7");
+        when(cacheService.get(anyString(), eq(CaptchaCredential.class))).thenReturn(cred);
+        when(challengeMapper.recordAttemptByChallengeId("redis-lost-race", true)).thenReturn(0);
+
+        assertThrows(BizException.class,
+                () -> captchaService.verify("redis-lost-race", CaptchaScene.LOGIN, "7"));
+
+        verify(cacheService).evict(anyString());
+    }
+
+    @Test
+    void redisHitDoesNotReturnSuccessWhenDatabaseUpdateThrows() {
+        CaptchaCredential cred = redisCredential("redis-db-down", CaptchaScene.LOGIN, "7");
+        when(cacheService.get(anyString(), eq(CaptchaCredential.class))).thenReturn(cred);
+        when(challengeMapper.recordAttemptByChallengeId("redis-db-down", true))
+                .thenThrow(new DataAccessResourceFailureException("database unavailable"));
+
+        assertThrows(DataAccessResourceFailureException.class,
+                () -> captchaService.verify("redis-db-down", CaptchaScene.LOGIN, "7"));
+
+        verify(cacheService, never()).evict(anyString());
+    }
+
+    @Test
+    void redisHitDefersEvictionUntilTransactionCommit() {
+        CaptchaCredential cred = redisCredential("redis-tx", CaptchaScene.LOGIN, "7");
+        when(cacheService.get(anyString(), eq(CaptchaCredential.class))).thenReturn(cred);
+        when(challengeMapper.recordAttemptByChallengeId("redis-tx", true)).thenReturn(1);
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            captchaService.verify("redis-tx", CaptchaScene.LOGIN, "7");
+
+            verify(cacheService, never()).evict(anyString());
+            assertFalse(TransactionSynchronizationManager.getSynchronizations().isEmpty());
+            TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(TransactionSynchronization::afterCommit);
+            verify(cacheService).evict(anyString());
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    void expiredRedisCredentialIsRejectedWithoutDatabaseUpdateOrEviction() {
+        long expiredAt = LocalDateTime.now(CLOCK).minusSeconds(1)
+                .atZone(CLOCK.getZone()).toInstant().toEpochMilli();
+        CaptchaCredential cred = new CaptchaCredential(
+                "redis-expired", CaptchaType.MATH.name(), CaptchaScene.LOGIN.name(),
+                hmacService.hash("7"), 0, 5, expiredAt, false);
+        when(cacheService.get(anyString(), eq(CaptchaCredential.class))).thenReturn(cred);
+
+        assertThrows(BizException.class,
+                () -> captchaService.verify("redis-expired", CaptchaScene.LOGIN, "7"));
+
+        verifyNoInteractions(challengeMapper);
+        verify(cacheService, never()).evict(anyString());
+    }
+
+    @Test
+    void concurrentRedisRequestsCanConsumeChallengeOnlyOnce() throws Exception {
+        CaptchaCredential cred = redisCredential("redis-concurrent", CaptchaScene.LOGIN, "7");
+        when(cacheService.get(anyString(), eq(CaptchaCredential.class))).thenReturn(cred);
+        AtomicInteger rowResults = new AtomicInteger();
+        when(challengeMapper.recordAttemptByChallengeId("redis-concurrent", true))
+                .thenAnswer(invocation -> rowResults.getAndIncrement() == 0 ? 1 : 0);
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Future<Boolean> first = executor.submit(() -> {
+                ready.countDown();
+                start.await(5, TimeUnit.SECONDS);
+                try {
+                    captchaService.verify("redis-concurrent", CaptchaScene.LOGIN, "7");
+                    return true;
+                } catch (BizException exception) {
+                    return false;
+                }
+            });
+            Future<Boolean> second = executor.submit(() -> {
+                ready.countDown();
+                start.await(5, TimeUnit.SECONDS);
+                try {
+                    captchaService.verify("redis-concurrent", CaptchaScene.LOGIN, "7");
+                    return true;
+                } catch (BizException exception) {
+                    return false;
+                }
+            });
+
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            int successes = (first.get(5, TimeUnit.SECONDS) ? 1 : 0)
+                    + (second.get(5, TimeUnit.SECONDS) ? 1 : 0);
+
+            assertEquals(1, successes);
+            verify(challengeMapper, times(2))
+                    .recordAttemptByChallengeId("redis-concurrent", true);
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     private CaptchaCredential redisCredential(

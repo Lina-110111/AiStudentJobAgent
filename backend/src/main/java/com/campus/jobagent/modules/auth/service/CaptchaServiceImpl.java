@@ -14,7 +14,10 @@ import com.campus.jobagent.modules.auth.vo.CaptchaChallengeView;
 import com.campus.jobagent.modules.auth.vo.CaptchaSequenceOption;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import java.security.SecureRandom;
@@ -108,7 +111,7 @@ public class CaptchaServiceImpl implements CaptchaService {
     }
 
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = BizException.class)
     public void verify(String challengeId, CaptchaScene scene, String answer) {
         if (!StringUtils.hasText(challengeId)
                 || challengeId.length() > 36
@@ -166,20 +169,31 @@ public class CaptchaServiceImpl implements CaptchaService {
 
         boolean correct = hmacSha256Service.matches(
                 normalizeAnswer(answer), credential.getAnswerHash());
-        if (correct) {
+        int updated = challengeMapper.recordAttemptByChallengeId(
+                credential.getChallengeId(), correct);
+        if (updated != 1) {
+            evictAfterCommit(redisKey);
+            throw invalidChallenge();
+        }
+
+        // 数据库条件更新是验证码消费的权威状态；提交后再清理 Redis，避免事务回滚后状态分叉。
+        evictAfterCommit(redisKey);
+        if (!correct) {
+            throw new BizException(ResultCode.PARAM_INVALID, "验证码错误");
+        }
+    }
+
+    private void evictAfterCommit(String redisKey) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             cacheService.evict(redisKey);
             return;
         }
-
-        int nextAttempt = credential.getAttemptCount() + 1;
-        long remainingMillis = credential.getExpiresAtEpochMillis() - nowMillis;
-        if (nextAttempt >= credential.getMaxAttempts() || remainingMillis <= 0) {
-            cacheService.evict(redisKey);
-        } else {
-            credential.setAttemptCount(nextAttempt);
-            cacheService.put(redisKey, credential, Duration.ofMillis(remainingMillis));
-        }
-        throw new BizException(ResultCode.PARAM_INVALID, "验证码错误");
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                cacheService.evict(redisKey);
+            }
+        });
     }
 
     private GeneratedChallenge generateMathChallenge() {

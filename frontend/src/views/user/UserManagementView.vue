@@ -7,6 +7,9 @@ import {
   ElDescriptionsItem,
   ElDialog,
   ElDrawer,
+  ElDropdown,
+  ElDropdownItem,
+  ElDropdownMenu,
   ElFormItem,
   ElInput,
   ElInputNumber,
@@ -604,7 +607,13 @@ onMounted(() => {
       </template>
     </AppPageHeader>
 
-    <AppSearch :loading="loading" @search="loadPage" @reset="resetQuery">
+    <AppSearch
+      class="user-search"
+      :label-width="56"
+      :loading="loading"
+      @search="loadPage"
+      @reset="resetQuery"
+    >
       <ElFormItem label="用户名">
         <ElInput v-model="query.username" clearable />
       </ElFormItem>
@@ -618,7 +627,7 @@ onMounted(() => {
         <ElInput v-model="query.phone" clearable />
       </ElFormItem>
       <ElFormItem label="角色">
-        <ElSelect v-model="query.roleCode" clearable style="width: 150px">
+        <ElSelect v-model="query.roleCode" clearable>
           <ElOption
             v-for="role in roleOptions"
             :key="role.value"
@@ -628,95 +637,105 @@ onMounted(() => {
         </ElSelect>
       </ElFormItem>
       <ElFormItem label="状态">
-        <ElSelect v-model="query.status" clearable style="width: 110px">
+        <ElSelect v-model="query.status" clearable>
           <ElOption label="启用" :value="1" />
           <ElOption label="停用" :value="0" />
         </ElSelect>
       </ElFormItem>
     </AppSearch>
 
-    <AppTable
-      :columns="columns"
-      :data="tableData"
-      :loading="loading"
-      show-pagination
-      :total="total"
-      :page="query.page"
-      :size="query.size"
-      @page-change="(page, size) => { query.page = page; query.size = size; loadPage() }"
-    >
-      <template #cell-roles="{ row }">
-        <div class="tag-list">
-          <ElTag
-            v-for="role in rolesOf(row)"
-            :key="role.roleId"
-            type="success"
-            size="small"
-          >
-            {{ role.roleName }}
-          </ElTag>
-        </div>
-      </template>
-      <template #cell-status="{ value }">
-        <AppStatusTag :status="String(value)" :options="statusOptions" />
-      </template>
-      <template #actions="{ row }">
-        <div class="row-actions">
-          <AppButton text type="primary" @click="openDetail(Number(row.userId))">
-            详情
-          </AppButton>
-          <AppButton
-            v-if="canEdit"
-            text
-            type="primary"
-            @click="openEdit(Number(row.userId))"
-          >
-            编辑
-          </AppButton>
-          <AppButton
-            v-if="canAssignRoles"
-            text
-            type="primary"
-            @click="openRoleDialog(Number(row.userId))"
-          >
-            角色
-          </AppButton>
-          <AppButton
-            v-if="canAssignScope"
-            text
-            type="primary"
-            @click="openScopeDialog(Number(row.userId))"
-          >
-            范围
-          </AppButton>
-          <AppButton
-            v-if="canChangeStatus"
-            text
-            :type="Number(row.status) === 1 ? 'warning' : 'success'"
-            @click="changeStatus(row as unknown as UserListItem)"
-          >
-            {{ Number(row.status) === 1 ? '停用' : '启用' }}
-          </AppButton>
-          <AppButton
-            v-if="canResetPassword"
-            text
-            type="danger"
-            :loading="resetLoadingUserId === Number(row.userId)"
-            @click="resetPassword(row as unknown as UserListItem)"
-          >
-            重置密码
-          </AppButton>
-          <AppButton
-            v-if="canViewLogs"
-            text
-            type="primary"
-            @click="openLogs(row as unknown as UserListItem)"
-          >
-            日志
-          </AppButton>
-        </div>
-      </template>
-    </AppTable>
+    <div class="user-table-card">
+      <AppTable
+        :columns="columns"
+        :data="tableData"
+        :loading="loading"
+        show-pagination
+        :total="total"
+        :page="query.page"
+        :size="query.size"
+        @page-change="(page, size) => { query.page = page; query.size = size; loadPage() }"
+      >
+        <template #cell-roles="{ row }">
+          <div class="tag-list">
+            <ElTag
+              v-for="role in rolesOf(row)"
+              :key="role.roleId"
+              type="success"
+              size="small"
+            >
+              {{ role.roleName }}
+            </ElTag>
+          </div>
+        </template>
+        <template #cell-status="{ value }">
+          <AppStatusTag :status="String(value)" :options="statusOptions" />
+        </template>
+        <template #actions="{ row }">
+          <div class="row-actions">
+            <AppButton
+              text
+              type="primary"
+              size="small"
+              @click="openDetail(Number(row.userId))"
+            >
+              详情
+            </AppButton>
+            <AppButton
+              v-if="canEdit"
+              text
+              type="primary"
+              size="small"
+              @click="openEdit(Number(row.userId))"
+            >
+              编辑
+            </AppButton>
+            <ElDropdown
+              v-if="canAssignRoles || canAssignScope || canChangeStatus || canResetPassword || canViewLogs"
+              trigger="click"
+              placement="bottom-end"
+            >
+              <AppButton text type="primary" size="small">更多</AppButton>
+              <template #dropdown>
+                <ElDropdownMenu>
+                  <ElDropdownItem
+                    v-if="canAssignRoles"
+                    @click="openRoleDialog(Number(row.userId))"
+                  >
+                    分配角色
+                  </ElDropdownItem>
+                  <ElDropdownItem
+                    v-if="canAssignScope"
+                    @click="openScopeDialog(Number(row.userId))"
+                  >
+                    设置数据范围
+                  </ElDropdownItem>
+                  <ElDropdownItem
+                    v-if="canChangeStatus"
+                    @click="changeStatus(row as unknown as UserListItem)"
+                  >
+                    {{ Number(row.status) === 1 ? '停用账号' : '启用账号' }}
+                  </ElDropdownItem>
+                  <ElDropdownItem
+                    v-if="canViewLogs"
+                    @click="openLogs(row as unknown as UserListItem)"
+                  >
+                    安全日志
+                  </ElDropdownItem>
+                  <ElDropdownItem
+                    v-if="canResetPassword"
+                    divided
+                    :disabled="resetLoadingUserId === Number(row.userId)"
+                    @click="resetPassword(row as unknown as UserListItem)"
+                  >
+                    {{ resetLoadingUserId === Number(row.userId) ? '正在重置...' : '重置密码' }}
+                  </ElDropdownItem>
+                </ElDropdownMenu>
+              </template>
+            </ElDropdown>
+          </div>
+        </template>
+      </AppTable>
+    </div>
 
     <ElDrawer v-model="detailVisible" title="用户详情" size="620px">
       <div v-loading="detailLoading">
@@ -1098,6 +1117,53 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.user-search {
+  padding: 18px 18px 4px;
+  margin-bottom: 18px;
+}
+
+.user-search :deep(.el-form-item) {
+  margin-right: 18px;
+  margin-bottom: 14px;
+}
+
+.user-search :deep(.el-form-item__label) {
+  color: #475467;
+  font-weight: 500;
+}
+
+.user-search :deep(.el-input),
+.user-search :deep(.el-select) {
+  width: 160px;
+}
+
+.user-search :deep(.el-form-item:last-child) {
+  margin-right: 0;
+}
+
+.user-table-card {
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(16 24 40 / 3%);
+}
+
+.user-table-card :deep(.el-table__header-wrapper th.el-table__cell) {
+  height: 46px;
+  color: #344054;
+  font-weight: 600;
+  background: #f8fafc;
+}
+
+.user-table-card :deep(.el-table__body td.el-table__cell) {
+  padding: 12px 0;
+}
+
+.user-table-card :deep(.app-table__pagination) {
+  padding: 16px 18px 18px;
+}
+
 .tag-list {
   display: flex;
   flex-wrap: wrap;
@@ -1106,9 +1172,15 @@ onMounted(() => {
 
 .row-actions {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.row-actions :deep(.el-button) {
+  padding: 4px;
+  margin-left: 0;
 }
 
 .section-title {

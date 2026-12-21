@@ -1,7 +1,9 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 
 import { useAuthStore } from '@/stores/auth'
+import { setupBehaviorTracker } from '@/composables/useBehaviorTracker'
 import { auditRoutes } from './auditRoutes'
+import { behaviorRoutes } from './behaviorRoutes'
 import { internshipRoutes } from './internshipRoutes'
 import { interviewRoutes } from './interviewRoutes'
 import { jobRoutes } from './jobRoutes'
@@ -62,6 +64,7 @@ const routes: RouteRecordRaw[] = [
       ...interviewRoutes,
       ...searchRoutes,
       ...notificationRoutes,
+      ...behaviorRoutes,
       {
         path: 'admin/users',
         name: 'user-management',
@@ -169,5 +172,7 @@ router.beforeEach(async (to) => {
 router.afterEach((to) => {
   document.title = to.meta.title ? `${String(to.meta.title)} | AiStudentJobAgent` : 'AiStudentJobAgent'
 })
+
+setupBehaviorTracker(router)
 
 export default router

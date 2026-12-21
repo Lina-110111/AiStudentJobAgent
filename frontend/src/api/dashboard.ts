@@ -6,12 +6,16 @@ import type {
   DashboardQuery,
   EmploymentRateData,
   IndustryDistributionData,
+  PersonalDashboard,
   SalaryAnalysisData
 } from '@/types/dashboard'
 
 export const dashboardApi = {
   overview(params: DashboardQuery) {
     return http.get<DashboardOverview>('/dashboard/overview', { params })
+  },
+  personal() {
+    return http.get<PersonalDashboard>('/dashboard/personal')
   },
   employmentRate(params: DashboardQuery) {
     return http.get<EmploymentRateData>('/dashboard/employment-rate', { params })

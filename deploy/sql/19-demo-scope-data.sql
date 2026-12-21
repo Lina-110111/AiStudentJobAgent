@@ -8,6 +8,8 @@
 --   5. 院系管理员院系范围（COLLEGE_ADMIN 数据范围）
 -- 本脚本只写演示数据，不修改表结构，可重复执行。
 
+USE ai_student_job_agent;
+
 START TRANSACTION;
 
 UPDATE sys_user
