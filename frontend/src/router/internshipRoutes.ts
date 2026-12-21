@@ -18,16 +18,15 @@ export const internshipRoutes: RouteRecordRaw[] = [
     meta: { title: '实习审批', permission: 'page.internship.approval' }
   },
   {
-    path: 'internship/logs',
-    name: 'internship-logs',
-    component: () => import('@/views/internship/InternshipLogView.vue'),
-    meta: { title: '实习日志', permission: 'page.internship.log' }
-  },
-  {
     path: 'internship/evaluation',
     name: 'internship-evaluation',
     component: () => import('@/views/internship/InternshipEvaluationView.vue'),
     meta: { title: '三方评价', permission: 'page.internship.evaluation' }
+  },
+  {
+    // 「实习日志」独立板块已下线，旧链接统一回首页，避免落到 internship/:id 被当成详情页
+    path: 'internship/logs',
+    redirect: '/'
   },
   {
     path: 'internship/:id',

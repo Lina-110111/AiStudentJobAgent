@@ -55,7 +55,6 @@ const pageIcons: Record<string, typeof HomeFilled> = {
   'page.resume.list': Memo,
   'page.internship.my': Suitcase,
   'page.internship.approval': Tickets,
-  'page.internship.log': Notebook,
   'page.internship.evaluation': Star,
   'page.interview.create': ChatDotRound,
   'page.interview.history': Notebook,
