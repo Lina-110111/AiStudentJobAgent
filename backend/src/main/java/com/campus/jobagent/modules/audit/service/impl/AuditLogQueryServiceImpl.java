@@ -5,9 +5,12 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.campus.jobagent.common.exception.BizException;
 import com.campus.jobagent.common.api.ResultCode;
 import com.campus.jobagent.common.page.PageResult;
+import com.campus.jobagent.modules.audit.dto.LoginLogQuery;
 import com.campus.jobagent.modules.audit.dto.OperationLogQuery;
 import com.campus.jobagent.modules.audit.mapper.AuditLogQueryMapper;
 import com.campus.jobagent.modules.audit.service.AuditLogQueryService;
+import com.campus.jobagent.modules.audit.vo.LoginLogRow;
+import com.campus.jobagent.modules.audit.vo.LoginLogSummary;
 import com.campus.jobagent.modules.audit.vo.OperationLogRow;
 import com.campus.jobagent.modules.audit.vo.OperationLogSummary;
 import com.campus.jobagent.security.JwtPrincipal;
@@ -92,8 +95,56 @@ public class AuditLogQueryServiceImpl implements AuditLogQueryService {
     }
 
     @Override
-    public boolean hasFullScope(JwtPrincipal principal) {
-        if (principal == null) {
+    @Transactional(readOnly = true)
+    public PageResult<LoginLogRow> loginPage(LoginLogQuery query, JwtPrincipal principal) {
+        long pageNumber = query.page() == null ? 1 : query.page();
+        long pageSize = query.size() == null ? 10 : query.size();
+
+        String keyword = normalizeKeyword(query.keyword());
+        String loginResult = normalizeLoginResult(query.result());
+        LocalDateTime startAt = parseTime(query.startTime(), false);
+        LocalDateTime endAt = parseTime(query.endTime(), true);
+        if (startAt != null && endAt != null && startAt.isAfter(endAt)) {
+            throw new BizException(ResultCode.PARAM_INVALID, "开始时间不能晚于结束时间");
+        }
+
+        Long scopeUserId;
+        if (hasFullScope(principal)) {
+            scopeUserId = query.userId();
+        } else {
+            // 学生 / HR 只能看自己的登录记录，前端传的 userId 直接忽略
+            scopeUserId = requireUserId(principal);
+        }
+
+        IPage<LoginLogRow> page = auditLogQueryMapper.selectLoginPage(
+                new Page<>(pageNumber, pageSize),
+                scopeUserId,
+                loginResult,
+                keyword,
+                startAt,
+                endAt);
+        return new PageResult<>(page.getRecords(), page.getTotal(), page.getCurrent(), page.getSize());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public LoginLogSummary loginSummary(JwtPrincipal principal) {
+        Long scopeUserId = hasFullScope(principal) ? null : requireUserId(principal);
+        LoginLogSummary summary = auditLogQueryMapper.selectLoginSummary(
+                LocalDate.now().atStartOfDay(), scopeUserId);
+        if (summary == null) {
+            LoginLogSummary empty = new LoginLogSummary();
+            empty.setTotalAll(0L);
+            empty.setTodayTotal(0L);
+            empty.setTodayFailed(0L);
+            empty.setTodayDistinctUsers(0L);
+            return empty;
+        }
+        return summary;
+    }
+
+    @Override
+    public boolean hasFullScope(JwtPrincipal principal) {        if (principal == null) {
             return false;
         }
         if (principal.roleCodes().stream().anyMatch(FULL_SCOPE_ROLES::contains)) {
@@ -142,6 +193,22 @@ public class AuditLogQueryServiceImpl implements AuditLogQueryService {
             return "false";
         }
         return value;
+    }
+
+    /** 登录结果统一成库里的枚举名：SUCCESS / FAILURE。 */
+    private String normalizeLoginResult(String result) {
+        String value = trimToNull(result);
+        if (value == null) {
+            return null;
+        }
+        String upper = value.toUpperCase();
+        if ("SUCCESS".equals(upper) || "TRUE".equals(upper) || "1".equals(upper)) {
+            return "SUCCESS";
+        }
+        if ("FAILURE".equals(upper) || "FAILED".equals(upper) || "FALSE".equals(upper) || "0".equals(upper)) {
+            return "FAILURE";
+        }
+        return upper;
     }
 
     /**

@@ -2,8 +2,11 @@ package com.campus.jobagent.modules.audit.controller;
 
 import com.campus.jobagent.common.api.Result;
 import com.campus.jobagent.common.page.PageResult;
+import com.campus.jobagent.modules.audit.dto.LoginLogQuery;
 import com.campus.jobagent.modules.audit.dto.OperationLogQuery;
 import com.campus.jobagent.modules.audit.service.AuditLogQueryService;
+import com.campus.jobagent.modules.audit.vo.LoginLogRow;
+import com.campus.jobagent.modules.audit.vo.LoginLogSummary;
 import com.campus.jobagent.modules.audit.vo.OperationLogRow;
 import com.campus.jobagent.modules.audit.vo.OperationLogSummary;
 import com.campus.jobagent.security.JwtPrincipal;
@@ -48,5 +51,22 @@ public class AuditLogController {
     @PreAuthorize("hasAuthority('api.audit.operation-log.page')")
     public Result<OperationLogSummary> summary(@AuthenticationPrincipal JwtPrincipal principal) {
         return Result.ok(auditLogQueryService.summary(principal));
+    }
+
+    /**
+     * 登录日志：登录成功 / 失败（含失败原因、IP、UA）分页。
+     * 与操作日志同一套数据范围收敛规则，前端"操作日志"页面用 tab 切换。
+     */
+    @GetMapping("/login-logs")
+    @PreAuthorize("hasAuthority('api.audit.login-log.page')")
+    public Result<PageResult<LoginLogRow>> loginPage(@Valid @ModelAttribute LoginLogQuery query,
+                                                     @AuthenticationPrincipal JwtPrincipal principal) {
+        return Result.ok(auditLogQueryService.loginPage(query, principal));
+    }
+
+    @GetMapping("/login-logs/summary")
+    @PreAuthorize("hasAuthority('api.audit.login-log.page')")
+    public Result<LoginLogSummary> loginSummary(@AuthenticationPrincipal JwtPrincipal principal) {
+        return Result.ok(auditLogQueryService.loginSummary(principal));
     }
 }

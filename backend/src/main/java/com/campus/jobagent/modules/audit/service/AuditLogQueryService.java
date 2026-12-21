@@ -1,7 +1,10 @@
 package com.campus.jobagent.modules.audit.service;
 
 import com.campus.jobagent.common.page.PageResult;
+import com.campus.jobagent.modules.audit.dto.LoginLogQuery;
 import com.campus.jobagent.modules.audit.dto.OperationLogQuery;
+import com.campus.jobagent.modules.audit.vo.LoginLogRow;
+import com.campus.jobagent.modules.audit.vo.LoginLogSummary;
 import com.campus.jobagent.modules.audit.vo.OperationLogRow;
 import com.campus.jobagent.modules.audit.vo.OperationLogSummary;
 import com.campus.jobagent.security.JwtPrincipal;
@@ -17,6 +20,12 @@ public interface AuditLogQueryService {
     PageResult<OperationLogRow> page(OperationLogQuery query, JwtPrincipal principal);
 
     OperationLogSummary summary(JwtPrincipal principal);
+
+    /** 登录日志分页，可见范围与操作日志同一套收敛规则。 */
+    PageResult<LoginLogRow> loginPage(LoginLogQuery query, JwtPrincipal principal);
+
+    /** 登录日志顶部统计。 */
+    LoginLogSummary loginSummary(JwtPrincipal principal);
 
     /** 当前登录用户是否拥有全量可见范围（管理员 / 辅导员）。 */
     boolean hasFullScope(JwtPrincipal principal);
