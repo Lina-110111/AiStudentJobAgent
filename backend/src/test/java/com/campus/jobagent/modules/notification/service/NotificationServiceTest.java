@@ -1,3 +1,8 @@
+/*
+ * 【实时通信与消息队列模块】通知服务单元测试
+ * 功能：验证通知落库、确认、已读与补发等基础能力。
+ * 逻辑：包含：同一事件同时写消息与 Outbox、消息写入失败时 Outbox 不落库（同事务）、ACK 只能作用于本人且重复 ACK 幂等、待补发事件按时间顺序返回、未读数只统计当前用户。
+ */
 package com.campus.jobagent.modules.notification.service;
 
 import com.campus.jobagent.common.exception.BizException;

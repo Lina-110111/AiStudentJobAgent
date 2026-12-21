@@ -1,3 +1,9 @@
+<!--
+  【AI 面试训练模块】面试创建页
+  功能：学生选择面试场景、岗位与题目数量，发起一次模拟面试训练。
+  逻辑：进入页面加载可选岗位，选岗位自动带出岗位名；提交成功后跳转到答题页，未登录或无 api.interview.create 权限时只展示提示。
+-->
+
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'

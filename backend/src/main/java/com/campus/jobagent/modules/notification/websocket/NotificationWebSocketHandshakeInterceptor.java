@@ -1,3 +1,8 @@
+/*
+ * 【实时通信与消息队列模块】WebSocket 握手拦截器
+ * 功能：在握手阶段校验短期票据并把用户身份放进会话属性。
+ * 逻辑：从 URL 的 ticket 参数解析 JWT 票据，解析失败直接返回 401 拒绝握手，后续 handler 通过会话属性拿到当前用户。
+ */
 package com.campus.jobagent.modules.notification.websocket;
 
 import com.campus.jobagent.security.JwtPrincipal;
@@ -23,6 +28,7 @@ public class NotificationWebSocketHandshakeInterceptor implements HandshakeInter
         this.tokenProvider = tokenProvider;
     }
 
+    /** 握手校验：解析 URL 上的 ticket 票据并把用户身份写入 session 属性，票据无效直接返回 401 拒绝握手。 */
     @Override
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
                                    WebSocketHandler wsHandler, Map<String, Object> attributes) {

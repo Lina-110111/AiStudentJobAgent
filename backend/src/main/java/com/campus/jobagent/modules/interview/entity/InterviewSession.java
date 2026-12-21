@@ -1,3 +1,8 @@
+/*
+ * 【AI 面试训练模块】面试训练场次实体
+ * 功能：对应 interview_session 表，记录一次训练的所属学生、岗位、场景、状态、题量与起止时间。
+ * 逻辑：状态由 IN_PROGRESS 流转到 FINISHED，全部题目答完并评分后由 Service 刷新。
+ */
 package com.campus.jobagent.modules.interview.entity;
 
 import com.baomidou.mybatisplus.annotation.TableName;

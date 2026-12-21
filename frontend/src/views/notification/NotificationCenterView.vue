@@ -1,3 +1,9 @@
+<!--
+  【实时通信与消息队列模块】通知中心页
+  功能：展示通知列表，支持未读筛选、标记已读，并实时接收新通知；管理员可查看消息积压并重投失败消息。
+  逻辑：页面加载时连接 WebSocket，新通知到达即插入列表并刷新未读数；切换未读开关或分页重新查询；运维卡片仅对 api.notification.ops 权限展示。
+-->
+
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {

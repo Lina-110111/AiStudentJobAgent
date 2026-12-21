@@ -1,3 +1,8 @@
+/*
+ * 【AI 面试训练模块】学生答题实体
+ * 功能：对应 interview_answer 表，保存某学生对某道题的答案。
+ * 逻辑：(question_id, user_id) 唯一约束保证同一学生对同一题的答案只有一份，天然支持幂等写入。
+ */
 package com.campus.jobagent.modules.interview.entity;
 
 import com.baomidou.mybatisplus.annotation.TableName;

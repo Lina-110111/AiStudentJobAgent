@@ -1,3 +1,8 @@
+/*
+ * 【实时通信与消息队列模块】本机 WebSocket 连接注册表
+ * 功能：维护 userId → sessionId → session 的连接映射，负责注册、注销、按用户推送与失效连接清理。
+ * 逻辑：每个后端实例只推送自己持有的连接，跨实例由各自的 Kafka 消费组副本负责，因此推送不在实例间转发。
+ */
 package com.campus.jobagent.modules.notification.websocket;
 
 import org.slf4j.Logger;

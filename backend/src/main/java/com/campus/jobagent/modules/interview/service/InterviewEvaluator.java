@@ -1,3 +1,8 @@
+/*
+ * 【AI 面试训练模块】评分策略与规则兜底
+ * 功能：优先使用大模型评分，失败时用规则评分兜底。
+ * 逻辑：规则分按字数、结构词、因果词、举例、口头语估算逻辑性/完整性/表达力，再按 0.4/0.3/0.3 加权求总分，并生成对应改进建议。
+ */
 package com.campus.jobagent.modules.interview.service;
 
 import com.campus.jobagent.modules.interview.enums.EvaluationSourceType;

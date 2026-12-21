@@ -1,3 +1,8 @@
+/*
+ * 【实时通信与消息队列模块】Kafka 通知消费端
+ * 功能：消费通知主题，把消息实时推送给本实例上的在线用户。
+ * 逻辑：先校验 eventId/recipientId 并要求分区键等于 recipientId（顺序约束）→ 写消费幂等日志（唯一键冲突即重复消息，直接 ACK 返回）→ 通过连接注册表推送 → 手动提交位点；用户离线也确认，因为消息已落库、重连会补发未确认通知。
+ */
 package com.campus.jobagent.modules.notification.service;
 
 import com.campus.jobagent.modules.notification.entity.NotificationConsumeLog;
@@ -58,6 +63,7 @@ public class NotificationKafkaConsumer {
         envelope.set("data", objectMapper.valueToTree(event));
         String webSocketPayload = objectMapper.writeValueAsString(envelope);
 
+        // 消费幂等：先插消费日志，唯一键 (consumer_name, event_id) 冲突说明是重复投递，直接确认后丢弃。
         NotificationConsumeLog consumeLog = new NotificationConsumeLog();
         consumeLog.setConsumerName(consumerName);
         consumeLog.setEventId(event.eventId());

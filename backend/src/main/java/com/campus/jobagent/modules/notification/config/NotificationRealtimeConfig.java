@@ -1,3 +1,8 @@
+/*
+ * 【实时通信与消息队列模块】WebSocket 端点与 Kafka 错误处理配置
+ * 功能：注册实时通知的 WebSocket 端点，并声明 Kafka 消费端的重试与死信策略。
+ * 逻辑：把 handler 与握手拦截器挂到 /ws/notifications 并按配置放开跨域；Kafka 消费失败按 1s 起、2 倍增长、上限 30s 退避重试 5 次，仍失败则投递到 <topic>.DLT，避免坏消息堵住分区。
+ */
 package com.campus.jobagent.modules.notification.config;
 
 import com.campus.jobagent.modules.notification.websocket.NotificationWebSocketHandler;

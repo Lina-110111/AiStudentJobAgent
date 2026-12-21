@@ -1,3 +1,8 @@
+/*
+ * 【AI 面试训练模块】提交答题请求参数
+ * 功能：接收题目 ID 与答案内容。
+ * 逻辑：答案内容非空校验；同一题重复提交会覆盖旧答案并删除旧评分，保证重新作答后能重新评分。
+ */
 package com.campus.jobagent.modules.interview.dto;
 
 import jakarta.validation.constraints.NotBlank;

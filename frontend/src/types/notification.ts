@@ -1,3 +1,9 @@
+/**
+ * 【实时通信与消息队列模块】通知前端类型定义
+ * 功能：定义通知条目、WebSocket 消息体、连接状态与运维统计结构。
+ * 逻辑：连接状态 IDLE/CONNECTING/OPEN/RECONNECTING/CLOSED 与 useNotificationSocket 的状态机一一对应。
+ */
+
 export interface NotificationItem {
   id: number
   eventId: string

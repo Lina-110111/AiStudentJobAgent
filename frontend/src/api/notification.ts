@@ -1,3 +1,9 @@
+/**
+ * 【实时通信与消息队列模块】通知中心接口封装
+ * 功能：封装通知分页、未读数、WebSocket 票据、ACK、已读以及运维查询与失败重投接口。
+ * 逻辑：wsTicket 用于换取 60 秒短期票据再建立 WebSocket；运维接口仅对拥有 api.notification.ops 的管理员开放。
+ */
+
 import { http } from './http'
 
 import type { PageResult } from '@/types/api'
