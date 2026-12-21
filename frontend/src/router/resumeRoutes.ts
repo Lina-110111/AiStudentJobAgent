@@ -9,7 +9,7 @@ export const resumeRoutes: RouteRecordRaw[] = [
     path: 'resumes',
     name: 'resume-list',
     component: () => import('@/views/resume/ResumeListView.vue'),
-    meta: { title: '我的简历', permission: 'page.resume.list' }
+    meta: { title: '智能简历', permission: 'page.resume.list' }
   },
   {
     path: 'resumes/:id',

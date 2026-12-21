@@ -307,7 +307,7 @@ watch(
 <template>
   <div class="page-shell">
     <AppPageHeader
-      :title="isStudent ? '我的简历' : '学生简历'"
+      :title="isStudent ? '智能简历' : '学生简历'"
       :description="
         isStudent
           ? '上传 PDF / Word 简历后自动完成结构化解析，可在线编辑模板并生成 AI 诊断报告。'
