@@ -1,6 +1,7 @@
 -- =============================================================
 -- 32-log-audit-menu.sql
--- 用途：把日志相关页面从「用户与权限」「首页」下移出，集中到独立的「日志审计」一级菜单
+-- 用途：1) 把日志相关页面从「用户与权限」「首页」下移出，集中到独立的「日志审计」一级菜单
+--       2) 菜单结构归一化：简历改名「智能简历」并调整一级菜单排序（只调 sort_no，不改父子层级）
 -- 背景：27/31 号脚本把「操作日志」「安全日志」挂在 menu.auth 下，
 --       把「我的操作记录」挂在 menu.home 下，导致：
 --         1) 日志（审计能力）与权限配置语义混在一起；
@@ -58,3 +59,29 @@ WHERE p.permission_code IN (
     'page.my.operation-log'
 )
 ORDER BY p.sort_no;
+
+-- =============================================================
+-- 5. 菜单结构归一化：改名 + 导航顺序调整（只调 sort_no，不改父子层级）
+--    目标顺序：首页 → 检索页 → 通知中心 → 用户与权限 → 智能简历
+--              → 岗位与申请 → 就业政策 → 就业数据 → 实习管理 → 日志审计 → AI 面试
+-- =============================================================
+
+-- 5.1 「我的简历」统一改名为「智能简历」（菜单与页面两处）
+UPDATE sys_permission SET permission_name = '智能简历' WHERE permission_code = 'menu.resume';
+UPDATE sys_permission SET permission_name = '智能简历' WHERE permission_code = 'page.resume.list';
+
+-- 5.2 一级菜单排序（10 首页 / 11 检索页 / 12 通知中心 / 20 用户与权限 /
+--                  21 智能简历 / 22 岗位与申请 / 30 就业政策 / 31 就业数据 /
+--                  32 实习管理 / 45 日志审计 / 50 AI 面试）
+UPDATE sys_permission SET sort_no = 11 WHERE permission_code = 'menu.search';
+UPDATE sys_permission SET sort_no = 12 WHERE permission_code = 'menu.notification';
+UPDATE sys_permission SET sort_no = 21 WHERE permission_code = 'menu.resume';
+UPDATE sys_permission SET sort_no = 22 WHERE permission_code = 'menu.job';
+UPDATE sys_permission SET sort_no = 31 WHERE permission_code = 'menu.dashboard';
+UPDATE sys_permission SET sort_no = 32 WHERE permission_code = 'menu.internship';
+
+-- 5.3 校验：查看一级菜单最终顺序
+SELECT p.permission_code, p.permission_name, p.sort_no
+FROM sys_permission p
+WHERE p.permission_type = 'MENU' AND p.parent_id IS NULL AND p.status = 1
+ORDER BY p.sort_no, p.id;
