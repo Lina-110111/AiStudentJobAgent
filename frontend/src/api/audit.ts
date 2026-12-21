@@ -1,6 +1,9 @@
 import { http } from './http'
 
 import type {
+  LoginLogQueryParams,
+  LoginLogRow,
+  LoginLogSummary,
   OperationLogQueryParams,
   OperationLogRow,
   OperationLogSummary
@@ -13,5 +16,11 @@ export const auditApi = {
   },
   summary() {
     return http.get<OperationLogSummary>('/audit/operation-logs/summary')
+  },
+  loginPage(params: LoginLogQueryParams) {
+    return http.get<PageResult<LoginLogRow>>('/audit/login-logs', { params })
+  },
+  loginSummary() {
+    return http.get<LoginLogSummary>('/audit/login-logs/summary')
   }
 }

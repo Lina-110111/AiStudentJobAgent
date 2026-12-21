@@ -42,6 +42,8 @@ const authStore = useAuthStore()
 const vLoading = ElLoading.directive
 
 const resumeId = computed(() => Number(route.params.id))
+/** 详情页必须带合法简历 id；菜单或手输路径进来时是占位串，不能拿去请求接口。 */
+const idValid = computed(() => Number.isInteger(resumeId.value) && resumeId.value > 0)
 const isStudent = computed(() => authStore.hasRole('STUDENT'))
 const canDiagnose = computed(() => authStore.hasPermission('button.resume.diagnose'))
 const canParse = computed(() => authStore.hasPermission('button.resume.parse'))
@@ -84,6 +86,10 @@ function formatDateRange(start: string, end: string) {
 }
 
 async function loadAll() {
+  if (!idValid.value) {
+    detail.value = null
+    return
+  }
   loading.value = true
   try {
     detail.value = await resumeApi.getResume(resumeId.value)
@@ -407,6 +413,15 @@ onMounted(() => {
       </section>
     </template>
 
+    <section v-else-if="!idValid" class="card empty-state">
+      <p class="empty-state__text">还没有选择简历：请到「我的简历」列表里点某一份的「详情」。</p>
+      <AppButton type="primary" @click="goBack">去我的简历</AppButton>
+    </section>
+    <section v-else class="card empty-state">
+      <p class="empty-state__text">简历不存在，或已被删除。</p>
+      <AppButton type="primary" @click="goBack">返回我的简历</AppButton>
+    </section>
+
     <AppDialog
       v-model="versionVisible"
       :title="`历史版本 v${versionNo ?? ''}`"
@@ -432,6 +447,15 @@ onMounted(() => {
 <style scoped>
 .page-shell {
   min-height: 240px;
+}
+
+.empty-state {
+  text-align: center;
+}
+
+.empty-state__text {
+  margin-bottom: 16px;
+  color: #606266;
 }
 
 .card {

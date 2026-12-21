@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   ElButton,
@@ -14,8 +14,10 @@ import {
   ElOption,
   ElPagination,
   ElSelect,
+  ElTabPane,
   ElTable,
   ElTableColumn,
+  ElTabs,
   ElTag
 } from 'element-plus'
 
@@ -23,7 +25,12 @@ import { auditApi } from '@/api/audit'
 import AppButton from '@/components/common/AppButton.vue'
 import AppPageHeader from '@/components/common/AppPageHeader.vue'
 import AppSearch from '@/components/common/AppSearch.vue'
-import type { OperationLogRow, OperationLogSummary } from '@/types/audit'
+import type {
+  LoginLogRow,
+  LoginLogSummary,
+  OperationLogRow,
+  OperationLogSummary
+} from '@/types/audit'
 
 // 项目没有全局注册 Element Plus（main.ts 只装 pinia/router），
 // 所以 v-loading 不会自动可用，这里把官方指令注册成本组件局部指令。
@@ -32,17 +39,26 @@ const vLoading = ElLoading.directive
 const loading = ref(false)
 const route = useRoute()
 
+/** 日志分两类：操作日志（AOP 落库）与登录日志（auth 模块落库），同一页面用 tab 切换 */
+type LogTab = 'operation' | 'login'
+const activeTab = ref<LogTab>('operation')
+
 /**
  * 是否"仅本人"视图：学生、企业 HR 走 /my/operation-logs，只看自己账号的操作。
  * 真正的数据范围由后端按角色强制收敛，这里只影响文案和筛选项。
  */
 const selfOnly = computed(() => route.meta.selfOnly === true)
 const pageTitle = computed(() => (selfOnly.value ? '我的操作记录' : '操作日志'))
-const pageDescription = computed(() =>
-  selfOnly.value
+const pageDescription = computed(() => {
+  if (activeTab.value === 'login') {
+    return selfOnly.value
+      ? '你账号的登录记录：什么时候、从哪个 IP、用什么设备登录，失败时写明原因。看到不是自己操作的登录，先改密码，再把时间点报给管理员。'
+      : '所有账号的登录成功与失败记录：时间、账号、IP、设备、失败原因。用于排查撞库、异地登录和账号锁定。'
+  }
+  return selfOnly.value
     ? '你账号下每一次写操作的记录：做了什么、成功还是失败、耗时多少。出了问题时把 TraceId 报给管理员，就能直接定位到日志文件里的那一次请求。'
     : '记录每一次写操作的操作人、结果、耗时和 TraceId。日志由 AOP 异步落库，只读不可改；排查线上问题时用 TraceId 就能把页面操作和运行日志、ELK 对上。'
-)
+})
 
 const rows = ref<OperationLogRow[]>([])
 const total = ref(0)
@@ -191,6 +207,130 @@ async function copyTraceId(traceId: string | null) {
   }
 }
 
+// ---------------- 登录日志（第二个 tab） ----------------
+
+const loginLoading = ref(false)
+const loginRows = ref<LoginLogRow[]>([])
+const loginTotal = ref(0)
+const loginLoaded = ref(false)
+const loginSummary = ref<LoginLogSummary>({
+  totalAll: 0,
+  todayTotal: 0,
+  todayFailed: 0,
+  todayDistinctUsers: 0
+})
+
+const loginQuery = reactive({
+  page: 1,
+  size: 10,
+  userId: undefined as number | undefined,
+  result: '',
+  keyword: '',
+  range: [] as string[]
+})
+
+/** 失败原因枚举 → 中文文案（后端存的是 LoginFailureReason 枚举名） */
+const failureReasonLabels: Record<string, string> = {
+  CAPTCHA_INVALID: '验证码错误',
+  ACCOUNT_LOCKED: '账号已锁定',
+  INVALID_CREDENTIALS: '账号或密码错误',
+  ACCOUNT_DISABLED: '账号已停用',
+  EMAIL_NOT_VERIFIED: '邮箱未验证',
+  ROLE_NOT_ASSIGNED: '未分配角色'
+}
+
+function failureReasonText(row: LoginLogRow) {
+  if (row.result !== 'FAILURE') {
+    return '-'
+  }
+  if (!row.failureReason) {
+    return '登录失败'
+  }
+  return failureReasonLabels[row.failureReason] || row.failureReason
+}
+
+function isLoginFailed(row: LoginLogRow) {
+  return row.result === 'FAILURE'
+}
+
+const loginFailedCount = computed(
+  () => loginRows.value.filter((row) => row.result === 'FAILURE').length
+)
+
+function loginRowClassName({ row }: { row: LoginLogRow }) {
+  return isLoginFailed(row) ? 'log-row--failed' : ''
+}
+
+function loginAccountLabel(row: LoginLogRow) {
+  if (row.username || row.realName) {
+    return row.realName || row.username || '-'
+  }
+  return '未知账号'
+}
+
+async function loadLoginSummary() {
+  try {
+    loginSummary.value = await auditApi.loginSummary()
+  } catch {
+    // 统计失败不影响列表，保持静默
+  }
+}
+
+async function loadLoginRows() {
+  loginLoading.value = true
+  try {
+    const [startTime, endTime] = loginQuery.range ?? []
+    const result = await auditApi.loginPage({
+      page: loginQuery.page,
+      size: loginQuery.size,
+      userId: loginQuery.userId || undefined,
+      result: loginQuery.result || undefined,
+      keyword: loginQuery.keyword.trim() || undefined,
+      startTime: startTime || undefined,
+      endTime: endTime || undefined
+    })
+    loginRows.value = result.records
+    loginTotal.value = result.total
+    loginLoaded.value = true
+  } finally {
+    loginLoading.value = false
+  }
+}
+
+async function reloadLogin() {
+  await Promise.all([loadLoginRows(), loadLoginSummary()])
+}
+
+function searchLogin() {
+  loginQuery.page = 1
+  void reloadLogin()
+}
+
+function resetLoginQuery() {
+  loginQuery.userId = undefined
+  loginQuery.result = ''
+  loginQuery.keyword = ''
+  loginQuery.range = []
+  loginQuery.page = 1
+  void reloadLogin()
+}
+
+/** 顶部"刷新"按钮：刷当前 tab */
+function refreshCurrentTab() {
+  if (activeTab.value === 'login') {
+    void reloadLogin()
+    return
+  }
+  void reload()
+}
+
+/** 切到登录日志时才首次拉数据，进页面不多打两个接口 */
+watch(activeTab, (tab) => {
+  if (tab === 'login' && !loginLoaded.value) {
+    void reloadLogin()
+  }
+})
+
 onMounted(reload)
 </script>
 
@@ -201,10 +341,12 @@ onMounted(reload)
         <el-tag :type="selfOnly ? 'warning' : 'success'" effect="plain">
           数据范围：{{ selfOnly ? '仅本人' : '全部用户' }}
         </el-tag>
-        <AppButton :loading="loading" @click="reload">刷新</AppButton>
+        <AppButton :loading="activeTab === 'login' ? loginLoading : loading" @click="refreshCurrentTab">刷新</AppButton>
       </template>
     </AppPageHeader>
 
+    <el-tabs v-model="activeTab" class="log-tabs">
+      <el-tab-pane :label="selfOnly ? '我的操作记录' : '操作日志'" name="operation">
     <div class="stat-grid">
       <div class="stat-card">
         <span class="stat-card__label">今日操作</span>
@@ -347,6 +489,119 @@ onMounted(reload)
         @change="loadRows"
       />
     </div>
+      </el-tab-pane>
+
+      <el-tab-pane :label="selfOnly ? '我的登录记录' : '登录日志'" name="login">
+        <div class="stat-grid">
+          <div class="stat-card">
+            <span class="stat-card__label">今日登录</span>
+            <strong class="stat-card__value">{{ loginSummary.todayTotal }}</strong>
+            <span class="stat-card__hint">
+              累计 {{ loginSummary.totalAll }} 条{{ selfOnly ? '（仅本人）' : '' }}
+            </span>
+          </div>
+          <div class="stat-card" :class="{ 'stat-card--danger': loginSummary.todayFailed > 0 }">
+            <span class="stat-card__label">今日失败</span>
+            <strong class="stat-card__value">{{ loginSummary.todayFailed }}</strong>
+            <span class="stat-card__hint">当前页失败 {{ loginFailedCount }} 条</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-card__label">今日账号数</span>
+            <strong class="stat-card__value">{{ loginSummary.todayDistinctUsers }}</strong>
+            <span class="stat-card__hint">今日出现过的账号（去重）</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-card__label">查询结果</span>
+            <strong class="stat-card__value">{{ loginTotal }}</strong>
+            <span class="stat-card__hint">符合当前筛选条件</span>
+          </div>
+        </div>
+
+        <AppSearch :loading="loginLoading" label-width="76px" @search="searchLogin" @reset="resetLoginQuery">
+          <el-form-item label="结果">
+            <el-select v-model="loginQuery.result" clearable placeholder="全部" style="width: 110px">
+              <el-option label="成功" value="SUCCESS" />
+              <el-option label="失败" value="FAILURE" />
+            </el-select>
+          </el-form-item>
+          <el-form-item v-if="!selfOnly" label="用户ID">
+            <el-input v-model.number="loginQuery.userId" clearable placeholder="全部" style="width: 120px" />
+          </el-form-item>
+          <el-form-item label="关键字">
+            <el-input
+              v-model="loginQuery.keyword"
+              clearable
+              placeholder="账号 / 姓名 / IP / 失败原因"
+              style="width: 240px"
+            />
+          </el-form-item>
+          <el-form-item label="时间范围">
+            <el-date-picker
+              v-model="loginQuery.range"
+              type="datetimerange"
+              value-format="YYYY-MM-DD HH:mm:ss"
+              range-separator="至"
+              start-placeholder="开始时间"
+              end-placeholder="结束时间"
+              style="width: 360px"
+            />
+          </el-form-item>
+        </AppSearch>
+
+        <el-table
+          v-loading="loginLoading"
+          :data="loginRows"
+          :row-class-name="loginRowClassName"
+          stripe
+          border
+          empty-text="暂无登录记录：退出账号重新登录一次，这里就会出现一条记录"
+        >
+          <el-table-column label="时间" width="170">
+            <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
+          </el-table-column>
+          <el-table-column v-if="!selfOnly" label="账号" min-width="150">
+            <template #default="{ row }">
+              <div class="operator">
+                <span>{{ loginAccountLabel(row) }}</span>
+                <small v-if="row.username && row.realName">{{ row.username }}</small>
+                <small v-if="row.userId">#{{ row.userId }}</small>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="结果" width="90" align="center">
+            <template #default="{ row }">
+              <el-tag :type="isLoginFailed(row) ? 'danger' : 'success'">
+                {{ isLoginFailed(row) ? '失败' : '成功' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="失败原因" min-width="150">
+            <template #default="{ row }">
+              <span :class="{ 'error-text': isLoginFailed(row) }">{{ failureReasonText(row) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="IP" width="130">
+            <template #default="{ row }">{{ row.ipAddress || '-' }}</template>
+          </el-table-column>
+          <el-table-column label="设备 / UA" min-width="220">
+            <template #default="{ row }">
+              <div class="ua-cell">{{ row.userAgent || '-' }}</div>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <div class="pagination">
+          <el-pagination
+            v-model:current-page="loginQuery.page"
+            v-model:page-size="loginQuery.size"
+            layout="total, sizes, prev, pager, next"
+            :total="loginTotal"
+            :page-sizes="[10, 20, 50, 100]"
+            @change="loadLoginRows"
+          />
+        </div>
+      </el-tab-pane>
+    </el-tabs>
 
     <el-drawer v-model="detailVisible" title="日志详情" size="640px">
       <template v-if="current">
@@ -482,6 +737,18 @@ onMounted(reload)
 
 .error-text {
   color: #c0392b;
+}
+
+.log-tabs {
+  margin-bottom: 4px;
+}
+
+.ua-cell {
+  overflow: hidden;
+  color: var(--app-text-secondary);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 :deep(.log-row--failed) {

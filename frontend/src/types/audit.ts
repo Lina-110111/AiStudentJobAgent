@@ -41,3 +41,35 @@ export interface OperationLogQueryParams {
   startTime?: string
   endTime?: string
 }
+
+/** 登录日志（同一套可见范围：管理员/辅导员全量，HR/学生仅本人） */
+export interface LoginLogRow {
+  id: number
+  userId: number | null
+  username: string | null
+  realName: string | null
+  /** SUCCESS / FAILURE */
+  result: string
+  /** 失败原因枚举名，如 INVALID_CREDENTIALS */
+  failureReason: string | null
+  ipAddress: string | null
+  userAgent: string | null
+  createdAt: string
+}
+
+export interface LoginLogSummary {
+  totalAll: number
+  todayTotal: number
+  todayFailed: number
+  todayDistinctUsers: number
+}
+
+export interface LoginLogQueryParams {
+  page: number
+  size: number
+  userId?: number
+  result?: string
+  keyword?: string
+  startTime?: string
+  endTime?: string
+}
