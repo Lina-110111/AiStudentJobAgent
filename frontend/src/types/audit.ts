@@ -73,3 +73,24 @@ export interface LoginLogQueryParams {
   startTime?: string
   endTime?: string
 }
+
+/** 安全日志（成员2：/admin/auth-logs，仅院系管理员） */
+export interface SecurityEventQueryParams {
+  page: number
+  size: number
+  result?: string
+  failureReason?: string
+  ipAddress?: string
+  keyword?: string
+  startTime?: string
+  endTime?: string
+}
+
+export interface SecuritySummary {
+  todaySuccess: number
+  todayFailed: number
+  todayDistinctAccounts: number
+  todayFailedOperations: number
+  failureReasons: { reason: string | null; count: number }[]
+  suspiciousIps: { ipAddress: string | null; failedCount: number; accountCount: number }[]
+}

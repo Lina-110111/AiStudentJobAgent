@@ -25,5 +25,13 @@ export const auditRoutes: RouteRecordRaw[] = [
       permission: 'page.my.operation-log',
       selfOnly: true
     }
+  },
+  {
+    // 安全日志：权限 page.auth.log（23 号脚本里只授给院系管理员），
+    // 数据复用登录日志与操作日志，不新增表；页面只读。
+    path: 'admin/auth-logs',
+    name: 'security-log',
+    component: () => import('@/views/system/SecurityLogView.vue'),
+    meta: { title: '安全日志', permission: 'page.auth.log' }
   }
 ]
