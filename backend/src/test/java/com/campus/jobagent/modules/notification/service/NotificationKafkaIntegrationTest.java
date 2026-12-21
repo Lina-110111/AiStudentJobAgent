@@ -1,3 +1,8 @@
+/*
+ * 【实时通信与消息队列模块】Kafka 链路集成测试
+ * 功能：在真实 Kafka 环境下验证通知投递与多消费组广播。
+ * 逻辑：覆盖多分区写入、多个消费组各自收到同一消息（模拟多实例广播），以及同一用户的消息按分区键保持顺序。
+ */
 package com.campus.jobagent.modules.notification.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;

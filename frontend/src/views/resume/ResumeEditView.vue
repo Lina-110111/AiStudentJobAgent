@@ -51,6 +51,12 @@ const form = reactive<ResumeContentPayload>({
 const degreeOptions = ['专科', '本科', '硕士', '博士', '其他']
 
 async function loadData() {
+  // 编辑页必须带合法简历 id；从菜单或手输占位路径进来时直接回列表，不发无效请求
+  if (!Number.isInteger(resumeId.value) || resumeId.value <= 0) {
+    ElMessage.warning('请先从「我的简历」列表里选择一份简历再编辑')
+    void router.replace('/resumes')
+    return
+  }
   loading.value = true
   try {
     const [detail, templateList] = await Promise.all([

@@ -1,3 +1,9 @@
+/**
+ * 【AI 面试训练模块】面试训练接口封装
+ * 功能：封装面试训练的创建、历史分页、详情、题目列表、提交答案、评分与报告接口。
+ * 逻辑：统一走 http 实例（响应 code 非 200 会自动抛错），返回类型取自 types/interview，页面只依赖本文件完成联调。
+ */
+
 import { http } from './http'
 
 import type { PageResult } from '@/types/api'

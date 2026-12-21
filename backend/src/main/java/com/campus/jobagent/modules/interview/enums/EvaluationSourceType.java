@@ -1,3 +1,8 @@
+/*
+ * 【AI 面试训练模块】评分来源枚举
+ * 功能：区分评分由大模型生成还是规则兜底生成。
+ * 逻辑：AI 表示调用大模型成功，RULE 表示大模型不可用或未配置时使用本地规则评分。
+ */
 package com.campus.jobagent.modules.interview.enums;
 
 /**

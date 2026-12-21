@@ -1,3 +1,9 @@
+<!--
+  【AI 面试训练模块】面试报告页
+  功能：展示训练报告：四维得分柱状图、平均分、汇总建议与逐题作答明细。
+  逻辑：用 ECharts 渲染逻辑性/完整性/表达力/综合得分，逐题表格展示答案与评语，未评分题目显示占位提示。
+-->
+
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'

@@ -1,3 +1,8 @@
+/*
+ * 【AI 面试训练模块】单题评分实体
+ * 功能：对应 interview_evaluation 表，保存逻辑性、完整性、表达力、总分、评语、建议与评分来源。
+ * 逻辑：answer_id 唯一约束保证一题只有一份评分；并发插入冲突时 Service 捕获并返回已有评分，避免前端 500。
+ */
 package com.campus.jobagent.modules.interview.entity;
 
 import com.baomidou.mybatisplus.annotation.TableName;

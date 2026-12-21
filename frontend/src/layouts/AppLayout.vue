@@ -55,7 +55,6 @@ const pageIcons: Record<string, typeof HomeFilled> = {
   'page.resume.list': Memo,
   'page.internship.my': Suitcase,
   'page.internship.approval': Tickets,
-  'page.internship.log': Notebook,
   'page.internship.evaluation': Star,
   'page.interview.create': ChatDotRound,
   'page.interview.history': Notebook,
@@ -84,18 +83,28 @@ const userRoleLabel = computed(() => {
   return authStore.roles.map((role) => labels[role] ?? role).join(' / ') || '未登录'
 })
 
-function toMenuItem(node: MenuNode): AppMenuItem {
+function toMenuItem(node: MenuNode): AppMenuItem | null {
+  // 详情类页面路径含参数占位符（如 /internship/:id），不能作为可直接点击的菜单入口，
+  // 只能从列表页进入，否则会把 ":id" 当成真实参数传给后端。
+  const isNavigable = (path?: string | null) =>
+    Boolean(path) && !path!.includes(':')
   const icon = pageIcons[node.code] ?? menuIcons[node.code]
   const children = node.children
-    .filter((child) => Boolean(child.path))
+    .filter((child) => isNavigable(child.path))
     .map((child) => ({
       index: child.path ?? '',
       label: child.label,
       icon: pageIcons[child.code]
     }))
+  if (node.permissionType === 'MENU' && children.length === 0) {
+    return null
+  }
   if (node.permissionType === 'MENU' && children.length === 1
       && (!node.path || children[0].index === node.path)) {
     return children[0]
+  }
+  if (node.permissionType !== 'MENU' && !isNavigable(node.path)) {
+    return null
   }
   return {
     index: children.length > 1 ? `group:${node.code}` : node.path || node.code,
@@ -105,7 +114,11 @@ function toMenuItem(node: MenuNode): AppMenuItem {
   }
 }
 
-const menus = computed<AppMenuItem[]>(() => authStore.menus.map(toMenuItem))
+const menus = computed<AppMenuItem[]>(() =>
+  authStore.menus
+    .map(toMenuItem)
+    .filter((item): item is AppMenuItem => item !== null)
+)
 
 function navigate(index: string) {
   if (index !== router.currentRoute.value.path) {

@@ -2,6 +2,7 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 
 import { useAuthStore } from '@/stores/auth'
 import { setupBehaviorTracker } from '@/composables/useBehaviorTracker'
+import { auditRoutes } from './auditRoutes'
 import { behaviorRoutes } from './behaviorRoutes'
 import { internshipRoutes } from './internshipRoutes'
 import { interviewRoutes } from './interviewRoutes'
@@ -16,6 +17,8 @@ declare module 'vue-router' {
     public?: boolean
     requiresAuth?: boolean
     permission?: string
+    /** 仅本人数据视图（操作日志：学生 / 企业 HR 只看自己的操作记录） */
+    selfOnly?: boolean
   }
 }
 
@@ -80,6 +83,7 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/system/DictionaryManagementView.vue'),
         meta: { title: '数据字典管理', permission: 'page.system.dictionary' }
       },
+      ...auditRoutes,
       {
         path: 'policies',
         name: 'policy-center',

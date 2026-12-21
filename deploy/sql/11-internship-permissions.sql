@@ -22,12 +22,11 @@ INSERT INTO sys_permission (
     deleted
 )
 VALUES
-    ('menu.internship', '实习管理菜单', 'MENU', '/internship', NULL, NULL, 30, 1, 0),
+    ('menu.internship', '实习管理', 'MENU', '/internship', NULL, NULL, 30, 1, 0),
 
     ('page.internship.my', '我的实习页面', 'PAGE', '/internship/my', NULL, NULL, 60, 1, 0),
     ('page.internship.approval', '实习审批页面', 'PAGE', '/internship/approval', NULL, NULL, 61, 1, 0),
     ('page.internship.detail', '实习详情页面', 'PAGE', '/internship/:id', NULL, NULL, 62, 1, 0),
-    ('page.internship.log', '实习日志页面', 'PAGE', '/internship/logs', NULL, NULL, 63, 1, 0),
     ('page.internship.evaluation', '实习评价页面', 'PAGE', '/internship/evaluation', NULL, NULL, 64, 1, 0),
 
     ('api.internship.create', '提交实习申请', 'API',
@@ -76,7 +75,6 @@ WHERE child.permission_code IN (
     'page.internship.my',
     'page.internship.approval',
     'page.internship.detail',
-    'page.internship.log',
     'page.internship.evaluation'
 );
 
@@ -101,9 +99,10 @@ WHERE child.permission_code IN (
     'api.internship.reject'
 );
 
+-- 实习日志接口归属实习详情页（独立「实习日志」板块已下线，日志保留在详情页 tab 内）
 UPDATE sys_permission child
 JOIN sys_permission parent
-    ON parent.permission_code = 'page.internship.log'
+    ON parent.permission_code = 'page.internship.detail'
 SET child.parent_id = parent.id
 WHERE child.permission_code IN (
     'api.internship.log.create',
@@ -143,7 +142,6 @@ JOIN sys_permission permission_row
         'menu.internship',
         'page.internship.my',
         'page.internship.detail',
-        'page.internship.log',
         'page.internship.evaluation',
         'api.internship.create',
         'api.internship.page',
@@ -174,7 +172,6 @@ JOIN sys_permission permission_row
         'menu.internship',
         'page.internship.approval',
         'page.internship.detail',
-        'page.internship.log',
         'page.internship.evaluation',
         'api.internship.page',
         'api.internship.detail',
@@ -205,7 +202,6 @@ JOIN sys_permission permission_row
         'menu.internship',
         'page.internship.approval',
         'page.internship.detail',
-        'page.internship.log',
         'page.internship.evaluation',
         'api.internship.page',
         'api.internship.detail',
@@ -236,7 +232,6 @@ JOIN sys_permission permission_row
         'page.internship.my',
         'page.internship.approval',
         'page.internship.detail',
-        'page.internship.log',
         'page.internship.evaluation',
         'api.internship.create',
         'api.internship.page',
@@ -261,5 +256,17 @@ WHERE role_row.role_code = 'COLLEGE_ADMIN'
 ON DUPLICATE KEY UPDATE
     role_id = VALUES(role_id),
     permission_id = VALUES(permission_id);
+
+-- ============================================================
+-- 六、下线「实习日志」独立板块
+-- 组长确认该板块不再需要：移除页面权限与角色授权，日志功能保留在实习详情页的「实习日志」tab
+-- （接口权限 api.internship.log.* 已在上方改挂到 page.internship.detail 下）
+-- ============================================================
+
+DELETE rp FROM sys_role_permission rp
+JOIN sys_permission p ON p.id = rp.permission_id
+WHERE p.permission_code = 'page.internship.log';
+
+DELETE FROM sys_permission WHERE permission_code = 'page.internship.log';
 
 COMMIT;

@@ -30,6 +30,10 @@ public class ResumeStructureParser {
     private static final Pattern PHONE_PATTERN =
             Pattern.compile("(?<!\\d)(1[3-9]\\d{9})(?!\\d)");
 
+    /** 带标签的姓名写法，例如「姓名：黄艺艺」「名字 张三」。 */
+    private static final Pattern NAME_LABEL_PATTERN =
+            Pattern.compile("(?:姓名|名字)\\s*[：:]\\s*([\\u4e00-\\u9fa5]{2,4})");
+
     private static final Pattern DATE_RANGE_PATTERN = Pattern.compile(
             "((?:19|20)\\d{2}\\s*[./年-]\\s*\\d{1,2}\\s*月?)"
                     + "\\s*(?:-|–|—|~|至|到)+\\s*"
@@ -212,6 +216,10 @@ public class ResumeStructureParser {
     }
 
     private String detectName(List<String> basicLines, List<String> allLines) {
+        Matcher labelMatcher = NAME_LABEL_PATTERN.matcher(String.join("\n", allLines));
+        if (labelMatcher.find()) {
+            return labelMatcher.group(1);
+        }
         List<String> candidates = new ArrayList<>(basicLines);
         candidates.addAll(allLines.subList(0, Math.min(4, allLines.size())));
         for (String line : candidates) {

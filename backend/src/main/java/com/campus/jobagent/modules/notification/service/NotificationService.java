@@ -1,3 +1,8 @@
+/*
+ * 【实时通信与消息队列模块】通知领域服务
+ * 功能：创建通知，并提供列表、未读数、待补发列表、ACK、已读、运维统计与失败重投等能力。
+ * 逻辑：create 与调用方业务处于同一事务，同时写 notification_message 和 notification_outbox（事务性 Outbox 模式）；真正发 Kafka 由调度器异步完成，Broker 故障不会阻断业务提交。
+ */
 package com.campus.jobagent.modules.notification.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
@@ -80,6 +85,7 @@ public class NotificationService {
         return eventId;
     }
 
+    /** 当前登录用户的通知分页：onlyUnread=true 时只查 read_at 为空的记录，按创建时间倒序。 */
     @Transactional(readOnly = true)
     public PageResult<NotificationView> page(long page, long size, boolean onlyUnread,
                                              JwtPrincipal principal) {
@@ -97,6 +103,7 @@ public class NotificationService {
         return new PageResult<>(records, result.getTotal(), result.getCurrent(), result.getSize());
     }
 
+    /** 未读数：read_at 为空即未读，供顶栏红点使用。 */
     @Transactional(readOnly = true)
     public long unreadCount(JwtPrincipal principal) {
         Long count = messageMapper.selectCount(Wrappers.<NotificationMessage>lambdaQuery()
@@ -105,6 +112,7 @@ public class NotificationService {
         return count == null ? 0 : count;
     }
 
+    /** 待补发列表：delivered_at 为空说明客户端还没确认收到，WebSocket 重连后按时间顺序补发。 */
     @Transactional(readOnly = true)
     public List<NotificationEvent> listPendingDelivery(Long recipientId, int limit) {
         int safeLimit = Math.min(200, Math.max(1, limit));
@@ -119,6 +127,7 @@ public class NotificationService {
                 .toList();
     }
 
+    /** 客户端 ACK：写入 delivered_at 表示已送达；rows=0 时再查归属，用于区分“已确认过”和“通知不存在”。 */
     @Transactional
     public void acknowledge(String eventId, Long recipientId) {
         int rows = messageMapper.update(null, Wrappers.<NotificationMessage>lambdaUpdate()
@@ -131,6 +140,7 @@ public class NotificationService {
         }
     }
 
+    /** 标记单条已读：只更新 read_at 为空的记录，重复调用是幂等的。 */
     @Transactional
     public void markRead(String eventId, JwtPrincipal principal) {
         int rows = messageMapper.update(null, Wrappers.<NotificationMessage>lambdaUpdate()
@@ -143,6 +153,7 @@ public class NotificationService {
         }
     }
 
+    /** 一键全部已读：返回本次实际更新的条数。 */
     @Transactional
     public int markAllRead(JwtPrincipal principal) {
         return messageMapper.update(null, Wrappers.<NotificationMessage>lambdaUpdate()
@@ -151,6 +162,7 @@ public class NotificationService {
                 .set(NotificationMessage::getReadAt, LocalDateTime.now()));
     }
 
+    /** 运维视角：统计 Outbox 各状态数量并找出最早的未发送记录，用来判断消息是否积压。 */
     @Transactional(readOnly = true)
     public NotificationOpsStatusView opsStatus() {
         long pending = countOutbox(OutboxStatus.PENDING);
@@ -165,6 +177,7 @@ public class NotificationService {
                 oldest == null ? null : oldest.getCreatedAt());
     }
 
+    /** 失败重投：把 FAILED 的记录重置为 PENDING（清空重试次数、租约与错误信息），交给调度器重新发送。 */
     @Transactional
     public int retryFailed(int limit) {
         int safeLimit = Math.min(200, Math.max(1, limit));

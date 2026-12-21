@@ -30,6 +30,17 @@ export const resumeApi = {
     }
     return http.post<ResumeDetail>('/resumes/upload', formData)
   },
+  /**
+   * 分片上传完成后，用文件中心的 fileId 创建简历（成员2 接入点）。
+   * 浏览器只上传一次字节，简历入库时服务端从文件中心复制。
+   */
+  uploadResumeByFile(fileId: number, title?: string) {
+    const params = new URLSearchParams({ fileId: String(fileId) })
+    if (title) {
+      params.append('title', title)
+    }
+    return http.post<ResumeDetail>(`/resumes/upload-by-file?${params.toString()}`)
+  },
   parseResume(id: number) {
     return http.post<ResumeDetail>(`/resumes/${id}/parse`)
   },

@@ -27,6 +27,17 @@ public interface ResumeService {
 
     ResumeDetailView upload(MultipartFile file, String title, JwtPrincipal principal);
 
+    /**
+     * 用文件中心已落盘的文件创建简历（配合分片上传）。
+     *
+     * <p>前端先走 {@code /api/v1/files/chunk/*} 分片上传拿到 {@code fileId}，再调本方法入库，
+     * 避免把同一份文件从浏览器上传两次；扩展名、大小、文件头魔数校验与直接上传完全一致。
+     *
+     * @param fileId 文件中心返回的文件 id
+     * @param title  简历标题，空则用原文件名
+     */
+    ResumeDetailView uploadFromStoredFile(Long fileId, String title, JwtPrincipal principal);
+
     ResumeDetailView parse(Long id, JwtPrincipal principal);
 
     ResumeDetailView update(Long id, ResumeContentRequest request, JwtPrincipal principal);

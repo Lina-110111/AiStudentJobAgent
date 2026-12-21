@@ -51,25 +51,53 @@ public class ResumeFileStorage {
             throw new BizException(ResultCode.PARAM_INVALID, "简历文件不能超过 10 MB");
         }
         String originalName = file.getOriginalFilename() == null ? "" : file.getOriginalFilename();
-        String extension = detectExtension(originalName);
-        if (!ALLOWED_TYPES.contains(extension)) {
-            throw new BizException(ResultCode.PARAM_INVALID, "仅支持 PDF、Word（doc/docx）和 TXT 格式的简历");
+        String extension = validateName(originalName);
+        try (InputStream inputStream = file.getInputStream()) {
+            verifySignature(inputStream, extension);
+        } catch (IOException exception) {
+            throw new BizException(ResultCode.PARAM_INVALID, "简历文件无法读取，请重新上传");
         }
-        verifySignature(file, extension);
-
-        String relativePath = userId + "/" + UUID.randomUUID().toString().replace("-", "") + "."
-                + extension.toLowerCase(Locale.ROOT);
-        Path target = resolveSafely(relativePath);
-        try {
-            Files.createDirectories(target.getParent());
-            try (InputStream inputStream = file.getInputStream()) {
-                Files.copy(inputStream, target, StandardCopyOption.REPLACE_EXISTING);
-            }
+        try (InputStream inputStream = file.getInputStream()) {
+            return copyToTarget(inputStream, extension, userId);
         } catch (IOException exception) {
             log.error("保存简历文件失败: {}", exception.getMessage());
             throw new BizException(ResultCode.SYSTEM_ERROR, "简历文件保存失败，请稍后重试");
         }
-        return relativePath;
+    }
+
+    /**
+     * 把文件中心（分片上传后落盘）的文件复制进简历存储。
+     *
+     * <p>分片上传走 {@code /api/v1/files/chunk/*}，字节只在浏览器上传一次；简历入库时
+     * 从文件中心读流复制一份到简历自己的目录，既保留简历原有的预览/解析/删除链路，
+     * 又不用前端把同一份文件再传一遍。校验规则与 {@link #store} 完全一致。
+     */
+    public String storeFromResource(Resource resource, String originalName, Long userId) {
+        String name = originalName == null ? "" : originalName;
+        String extension = validateName(name);
+        long size = -1;
+        try {
+            size = resource.contentLength();
+        } catch (IOException ignored) {
+            // 拿不到长度时，下面的流式校验与空文件判断兜底
+        }
+        if (size == 0) {
+            throw new BizException(ResultCode.PARAM_INVALID, "简历文件内容为空");
+        }
+        if (size > MAX_SIZE_BYTES) {
+            throw new BizException(ResultCode.PARAM_INVALID, "简历文件不能超过 10 MB");
+        }
+        try (InputStream inputStream = resource.getInputStream()) {
+            verifySignature(inputStream, extension);
+        } catch (IOException exception) {
+            throw new BizException(ResultCode.PARAM_INVALID, "简历文件无法读取，请重新上传");
+        }
+        try (InputStream inputStream = resource.getInputStream()) {
+            return copyToTarget(inputStream, extension, userId);
+        } catch (IOException exception) {
+            log.error("从文件中心复制简历失败: {}", exception.getMessage());
+            throw new BizException(ResultCode.SYSTEM_ERROR, "简历文件保存失败，请稍后重试");
+        }
     }
 
     /**
@@ -115,20 +143,39 @@ public class ResumeFileStorage {
         return path;
     }
 
-    private void verifySignature(MultipartFile file, String extension) {
+    /** 校验扩展名白名单，返回大写扩展名。 */
+    private String validateName(String originalName) {
+        String extension = detectExtension(originalName);
+        if (!ALLOWED_TYPES.contains(extension)) {
+            throw new BizException(ResultCode.PARAM_INVALID, "仅支持 PDF、Word（doc/docx）和 TXT 格式的简历");
+        }
+        return extension;
+    }
+
+    private String copyToTarget(InputStream inputStream, String extension, Long userId) throws IOException {
+        String relativePath = userId + "/" + UUID.randomUUID().toString().replace("-", "") + "."
+                + extension.toLowerCase(Locale.ROOT);
+        Path target = resolveSafely(relativePath);
+        Files.createDirectories(target.getParent());
+        Files.copy(inputStream, target, StandardCopyOption.REPLACE_EXISTING);
+        return relativePath;
+    }
+
+    private void verifySignature(InputStream inputStream, String extension) {
         byte[] head = new byte[8];
-        try (InputStream inputStream = file.getInputStream()) {
-            int read = inputStream.read(head);
-            if (read <= 0) {
-                throw new BizException(ResultCode.PARAM_INVALID, "简历文件内容为空");
-            }
+        int read;
+        try {
+            read = inputStream.read(head);
         } catch (IOException exception) {
             throw new BizException(ResultCode.PARAM_INVALID, "简历文件无法读取，请重新上传");
+        }
+        if (read <= 0) {
+            throw new BizException(ResultCode.PARAM_INVALID, "简历文件内容为空");
         }
         switch (extension) {
             case "PDF" -> requirePrefix(head, "%PDF".getBytes(StandardCharsets.US_ASCII), "文件内容不是有效的 PDF");
             case "DOCX" -> requirePrefix(head, new byte[]{0x50, 0x4B, 0x03, 0x04}, "文件内容不是有效的 DOCX");
-            case "DOC" -> requirePrefix(head, new byte[]{(byte) 0xD0, (byte) 0xCF, 0x11, (byte) 0xE0}, "文件内容不是有效的 DOC");
+            case "DOC" -> requirePrefix(head, new byte[]{(byte) 0xD0, (byte) 0xCF, (byte) 0x11, (byte) 0xE0}, "文件内容不是有效的 DOC");
             default -> {
                 // TXT 只做空文件校验；二进制内容会在文本提取阶段被拒绝。
             }

@@ -18,11 +18,13 @@ INSERT INTO sys_permission (
     deleted
 )
 VALUES
-    ('menu.resume', '智能简历菜单', 'MENU', '/resumes', NULL, NULL, 30, 1, 0),
+    ('menu.resume', '智能简历', 'MENU', '/resumes', NULL, NULL, 30, 1, 0),
 
-    ('page.resume.list', '我的简历页面', 'PAGE', '/resumes', NULL, NULL, 170, 1, 0),
-    ('page.resume.detail', '简历详情与诊断页面', 'PAGE', '/resumes/:id', NULL, NULL, 180, 1, 0),
-    ('page.resume.edit', '简历在线编辑页面', 'PAGE', '/resumes/:id/edit', NULL, NULL, 190, 1, 0),
+    ('page.resume.list', '智能简历', 'PAGE', '/resumes', NULL, NULL, 170, 1, 0),
+    -- 详情/编辑页必须带具体简历 id，不能当侧边栏菜单直达（否则会跳到 /resumes/:id 这种占位路径），
+    -- 因此 resource_path 留空，只从「智能简历」列表里点行进入
+    ('page.resume.detail', '简历详情与诊断页面', 'PAGE', NULL, NULL, NULL, 180, 1, 0),
+    ('page.resume.edit', '简历在线编辑页面', 'PAGE', NULL, NULL, NULL, 190, 1, 0),
 
     ('button.resume.upload', '上传简历', 'BUTTON', NULL, NULL, NULL, 310, 1, 0),
     ('button.resume.parse', '解析简历', 'BUTTON', NULL, NULL, NULL, 320, 1, 0),

@@ -1,3 +1,8 @@
+/*
+ * 【AI 面试训练模块】面试场景枚举
+ * 功能：定义 TECH 技术岗、MANAGEMENT 管理岗、COMPREHENSIVE 综合素质三类场景。
+ * 逻辑：场景决定题目生成题库和评分提示词中的岗位描述。
+ */
 package com.campus.jobagent.modules.interview.enums;
 
 /**

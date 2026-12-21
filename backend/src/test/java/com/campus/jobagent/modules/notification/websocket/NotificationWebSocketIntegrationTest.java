@@ -1,3 +1,8 @@
+/*
+ * 【实时通信与消息队列模块】WebSocket 握手集成测试
+ * 功能：用真实握手验证票据鉴权与消息收发。
+ * 逻辑：包含：带票据的握手可以收到 CONNECTED、完成 PING/PONG 与客户端 ACK；直接用长有效期访问令牌握手会被拒绝并返回 401。
+ */
 package com.campus.jobagent.modules.notification.websocket;
 
 import com.campus.jobagent.modules.auth.config.AuthSecurityProperties;

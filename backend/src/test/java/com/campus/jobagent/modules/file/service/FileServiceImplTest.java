@@ -18,6 +18,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.mock.web.MockMultipartFile;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -44,6 +45,7 @@ import static org.mockito.Mockito.when;
 class FileServiceImplTest {
 
     private static final int CHUNK_SIZE = 256 * 1024;
+    private static final byte[] PDF_HEADER = "%PDF-1.7\n".getBytes(StandardCharsets.US_ASCII);
 
     @TempDir
     Path tempDir;
@@ -280,6 +282,26 @@ class FileServiceImplTest {
                 new ChunkInitRequest("   ", (long) content.length, hash, CHUNK_SIZE, null), 1L));
     }
 
+    @Test
+    @DisplayName("改后缀伪装：exe 内容改名成 .pdf，第 0 片就被拒绝且不落盘")
+    void shouldRejectRenamedExecutable() {
+        byte[] payload = new byte[CHUNK_SIZE];
+        new Random(7).nextBytes(payload);
+        payload[0] = 'M';
+        payload[1] = 'Z';   // PE 可执行文件头
+        String hash = sha256(payload);
+        ChunkInitView init = init(payload.length, hash, CHUNK_SIZE);
+
+        BizException exception = assertThrows(BizException.class,
+                () -> fileService.uploadChunk(init.uploadId(), 0, multipart(payload), md5(payload)));
+        assertThat(exception.getResultCode()).isEqualTo(ResultCode.PARAM_INVALID);
+        assertThat(exception.getMessage()).contains("文件内容与后缀不一致");
+
+        Path part = tempDir.resolve(".chunks").resolve(init.uploadId()).resolve("0.part");
+        assertThat(Files.exists(part)).isFalse();
+        assertThat(fileService.chunkStatus(init.uploadId()).uploadedChunks()).isEmpty();
+    }
+
     // ------------------------------------------------------------ 辅助
 
     private ChunkInitView init(long size, String hash, int chunkSize) {
@@ -296,9 +318,11 @@ class FileServiceImplTest {
         return new MockMultipartFile("chunk", "blob", "application/octet-stream", content);
     }
 
+    /** 生成「带真实 PDF 文件头」的随机内容：后缀与内容一致，才能通过文件头（魔数）校验。 */
     private static byte[] randomBytes(int size) {
         byte[] bytes = new byte[size];
         new Random(size).nextBytes(bytes);
+        System.arraycopy(PDF_HEADER, 0, bytes, 0, Math.min(size, PDF_HEADER.length));
         return bytes;
     }
 

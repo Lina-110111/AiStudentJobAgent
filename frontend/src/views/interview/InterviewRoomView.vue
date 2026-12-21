@@ -1,3 +1,9 @@
+<!--
+  【AI 面试训练模块】面试答题页
+  功能：逐题展示题目、保存答案并提交单题评分。
+  逻辑：进入时并行加载场次与题目并定位第一道未答题；保存答案后更新进度，评分成功后弹出反馈，最后一题完成可跳转报告页。
+-->
+
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'

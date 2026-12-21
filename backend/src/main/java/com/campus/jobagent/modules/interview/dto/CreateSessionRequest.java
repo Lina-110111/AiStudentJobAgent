@@ -1,3 +1,8 @@
+/*
+ * 【AI 面试训练模块】创建训练请求参数
+ * 功能：接收场景类型、岗位名称、关联岗位 ID 和题目数量。
+ * 逻辑：题目数量为空时后端默认 5 题；传了岗位 ID 会用岗位名覆盖手填的岗位名称。
+ */
 package com.campus.jobagent.modules.interview.dto;
 
 import jakarta.validation.constraints.Max;

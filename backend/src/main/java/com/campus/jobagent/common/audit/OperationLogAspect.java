@@ -1,5 +1,6 @@
 package com.campus.jobagent.common.audit;
 
+import com.campus.jobagent.common.logging.TraceIdFilter;
 import com.campus.jobagent.modules.auth.service.AuthAuditService;
 import com.campus.jobagent.security.JwtPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
@@ -9,6 +10,7 @@ import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -19,6 +21,7 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -115,17 +118,42 @@ public class OperationLogAspect {
         }
 
         Long targetId = extractTargetId(joinPoint.getArgs());
+        if (targetId == null) {
+            // 上传类接口入参里没有 id，目标对象是方法执行后才产生的，退回从返回值取 id
+            targetId = extractResultId(result);
+        }
+        boolean targetIdKnown = targetId != null;
+        if (targetId == null) {
+            // auth_operation_log 的审计契约要求 target_id 非空，缺失时用 0 占位并在 detail 里标注
+            targetId = 0L;
+        }
+        details.put("targetIdKnown", targetIdKnown);
+        // 把请求的 traceId 一起落进 detail：日志中心里点一下就能对上运行日志 / ELK
+        String currentTraceId = MDC.get(TraceIdFilter.TRACE_ID);
+        if (StringUtils.hasText(currentTraceId)) {
+            details.put("traceId", currentTraceId);
+        }
         String targetType = StringUtils.hasText(operationLog.targetType())
                 ? operationLog.targetType()
                 : operationLog.module();
         String operationType = operationLog.module().toUpperCase() + "." + operationLog.action();
 
-        // 异步落库：即使接口已经返回，也能保证日志最终一致
+        Long finalTargetId = targetId;
+        Map<String, String> mdcContext = MDC.getCopyOfContextMap();
+
+        // 异步落库：即使接口已经返回，也能保证日志最终一致；MDC 一并带过去，
+        // 让操作日志的告警行也能带上同一条 traceId
         operationLogExecutor.execute(() -> {
+            if (mdcContext != null) {
+                MDC.setContextMap(mdcContext);
+            }
             try {
-                authAuditService.record(operatorUserId, operationType, targetType, targetId, details, ip, userAgent);
+                authAuditService.record(operatorUserId, operationType, targetType, finalTargetId,
+                        details, ip, userAgent);
             } catch (RuntimeException ex) {
                 log.warn("操作日志写库失败: action={}, error={}", operationType, ex.getMessage());
+            } finally {
+                MDC.clear();
             }
         });
     }
@@ -222,6 +250,30 @@ public class OperationLogAspect {
             }
         }
         return null;
+    }
+
+    /**
+     * 从返回值里取目标 id：上传类接口的 id 是执行后才产生的（如新简历 id、fileId）。
+     * 只认无参 getId()，取不到就返回 null，不做任何猜测。
+     */
+    private Long extractResultId(Object result) {
+        if (result == null) {
+            return null;
+        }
+        Object payload = result;
+        if (result instanceof com.campus.jobagent.common.api.Result<?> wrapper) {
+            payload = wrapper.getData();
+        }
+        if (payload == null) {
+            return null;
+        }
+        try {
+            Method getId = payload.getClass().getMethod("getId");
+            Object value = getId.invoke(payload);
+            return value instanceof Long longValue ? longValue : null;
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return null;
+        }
     }
 
     private String safeMessage(Throwable t) {

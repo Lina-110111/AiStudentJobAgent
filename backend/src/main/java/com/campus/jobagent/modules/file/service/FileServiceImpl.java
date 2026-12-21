@@ -8,6 +8,7 @@ import com.campus.jobagent.modules.file.dto.ChunkInitRequest;
 import com.campus.jobagent.modules.file.dto.ChunkSession;
 import com.campus.jobagent.modules.file.entity.FileRecord;
 import com.campus.jobagent.modules.file.mapper.FileRecordMapper;
+import com.campus.jobagent.modules.file.support.FileSignature;
 import com.campus.jobagent.modules.file.vo.ChunkInitView;
 import com.campus.jobagent.modules.file.vo.ChunkStatusView;
 import com.campus.jobagent.modules.file.vo.FileRecordView;
@@ -34,6 +35,7 @@ import java.security.DigestOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
@@ -165,6 +167,16 @@ public class FileServiceImpl implements FileService {
                     throw new BizException(ResultCode.PARAM_INVALID, "分片校验失败，请重新上传该分片");
                 }
             }
+            // 文件类型校验（第二道闸）：第 0 片带文件头，先验真实格式再落盘，
+            // 把「exe 改后缀成 pdf」这类绕过在第一个分片就拦下，不用等整包传完。
+            if (chunkIndex == 0) {
+                try {
+                    validateFileSignature(temp, session.fileName());
+                } catch (BizException exception) {
+                    deleteQuietly(temp);
+                    throw exception;
+                }
+            }
             Files.move(temp, part, StandardCopyOption.REPLACE_EXISTING);
         } catch (BizException exception) {
             throw exception;
@@ -209,6 +221,16 @@ public class FileServiceImpl implements FileService {
             deleteRecursivelyQuietly(dir);
             log.warn("整文件校验失败: uploadId={}, declare={}, actual={}", uploadId, session.fileHash(), actualHash);
             throw new BizException(ResultCode.CONFLICT, "文件校验失败：内容与声明的 hash 不一致，请重新上传");
+        }
+
+        // 文件类型校验（第二道闸）：按合并后的最终内容再验一次文件头，
+        // 覆盖上线前创建的老会话，保证落库文件的内容与后缀一致。
+        try {
+            validateFileSignature(merged, session.fileName());
+        } catch (BizException exception) {
+            deleteQuietly(merged);
+            deleteRecursivelyQuietly(dir);
+            throw exception;
         }
 
         // 上传期间可能已有别的请求先完成了同样内容 -> 直接去重
@@ -431,6 +453,35 @@ public class FileServiceImpl implements FileService {
             throw new BizException(ResultCode.PARAM_INVALID, "文件路径不合法");
         }
         return path;
+    }
+
+    /**
+     * 文件头（魔数）校验：扩展名声明的是什么，内容就必须是什么。
+     *
+     * <p>与扩展名白名单互补——白名单拦「明显不被支持的后缀」，这里拦「改后缀伪装」。
+     */
+    private void validateFileSignature(Path file, String fileName) {
+        String extension = extensionOf(fileName);
+        byte[] head = readHead(file, FileSignature.SNIFF_LENGTH);
+        if (head.length == 0) {
+            throw new BizException(ResultCode.PARAM_INVALID, "文件内容为空，无法校验文件类型");
+        }
+        if (FileSignature.matches(extension, head)) {
+            return;
+        }
+        log.warn("文件类型校验失败: fileName={}, extension={}, head={}", fileName, extension,
+                HexFormat.of().formatHex(Arrays.copyOf(head, Math.min(head.length, 16))));
+        throw new BizException(ResultCode.PARAM_INVALID,
+                "文件内容与后缀不一致：." + extension + " 文件的真实格式校验未通过，请确认文件本身格式后再上传");
+    }
+
+    private byte[] readHead(Path file, int length) {
+        try (InputStream inputStream = Files.newInputStream(file)) {
+            return inputStream.readNBytes(length);
+        } catch (IOException exception) {
+            log.error("读取文件头失败: file={}, error={}", file, exception.getMessage());
+            throw new BizException(ResultCode.SYSTEM_ERROR, "读取文件内容失败，请稍后重试");
+        }
     }
 
     /** 文件名只保留基名，杜绝 ../ 穿越。 */

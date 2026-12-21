@@ -1,3 +1,9 @@
+<!--
+  【AI 面试训练模块】面试历史页
+  功能：分页展示当前学生的训练记录与平均分，支持按场景、状态筛选。
+  逻辑：切换筛选或分页重新请求；点击行按状态跳到答题页或报告页。
+-->
+
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'

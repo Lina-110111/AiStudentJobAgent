@@ -54,7 +54,8 @@ class ResumeServiceImplReferenceTest {
                 mock(ResumeDiagnosisEngine.class),
                 mock(SysUserMapper.class),
                 mock(DataScopeService.class),
-                new ObjectMapper());
+                new ObjectMapper(),
+                mock(com.campus.jobagent.modules.file.service.FileService.class));
     }
 
     @Test

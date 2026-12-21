@@ -39,9 +39,7 @@ const imageUrl = computed(() =>
       :loading="loading"
       native-type="button"
       @click="emit('refresh')"
-    >
-      换一张
-    </AppButton>
+    />
   </div>
 </template>
 

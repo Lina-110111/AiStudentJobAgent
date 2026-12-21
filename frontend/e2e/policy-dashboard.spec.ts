@@ -4,8 +4,20 @@ import { expect, test, type Page } from '@playwright/test'
  * 政策问答与就业数据模块 · 端到端测试
  * 覆盖：登录（含算术验证码）、政策中心、政策智能问答、政策管理、就业数据看板、菜单权限
  */
-const ADMIN = { account: 'admin_demo', password: '123456' }
-const STUDENT = { account: 'student_demo', password: '123456' }
+const ADMIN = { account: process.env.E2E_ADMIN_ACCOUNT ?? 'admin_demo' }
+const STUDENT = { account: process.env.E2E_STUDENT_ACCOUNT ?? 'student_demo' }
+
+/**
+ * TEST ONLY：演示口令不得写死在仓库中，运行时通过环境变量注入。
+ * 示例：$env:E2E_ADMIN_PASSWORD="<本机演示口令>" 后执行 npm run test:e2e
+ */
+function demoPassword(envKey: 'E2E_ADMIN_PASSWORD' | 'E2E_STUDENT_PASSWORD'): string {
+  const value = process.env[envKey]
+  if (!value) {
+    throw new Error(`缺少环境变量 ${envKey}，请通过环境变量提供演示口令（TEST ONLY）。`)
+  }
+  return value
+}
 
 /** 解析算术验证码，例如 "7 + 2 = ?" → 9 */
 function solveCaptcha(prompt: string): number {
@@ -33,7 +45,7 @@ async function login(page: Page, account: string, password: string) {
 
 test.describe('管理员：政策问答与就业数据模块', () => {
   test('登录后可访问 4 个功能页面', async ({ page }) => {
-    await login(page, ADMIN.account, ADMIN.password)
+    await login(page, ADMIN.account, demoPassword('E2E_ADMIN_PASSWORD'))
 
     // 1. 政策中心
     await page.goto('/policies')
@@ -62,7 +74,7 @@ test.describe('管理员：政策问答与就业数据模块', () => {
 
 test.describe('学生：菜单与接口权限', () => {
   test('学生看不到政策管理入口，直接访问被拦截到 403', async ({ page }) => {
-    await login(page, STUDENT.account, STUDENT.password)
+    await login(page, STUDENT.account, demoPassword('E2E_STUDENT_PASSWORD'))
 
     // 侧边栏不应出现管理入口
     await expect(page.getByText('政策知识库管理')).toHaveCount(0)

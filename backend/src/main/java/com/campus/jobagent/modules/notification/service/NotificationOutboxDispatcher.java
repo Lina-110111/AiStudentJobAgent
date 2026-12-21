@@ -1,3 +1,8 @@
+/*
+ * 【实时通信与消息队列模块】Outbox 定时投递器
+ * 功能：定时把数据库中的待发通知可靠地投递到 Kafka。
+ * 逻辑：定时扫描可投递记录 → claim 抢占租约 → 同步等待 Broker ack → 成功置 SENT；失败按指数退避重排 next_retry_at，超过 max_retries 置 FAILED；单线程顺序发送且失败即中断本批，避免同一分区内后发消息越过前一条。
+ */
 package com.campus.jobagent.modules.notification.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;

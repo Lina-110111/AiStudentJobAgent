@@ -1,3 +1,8 @@
+/*
+ * 【实时通信与消息队列模块】通知消息实体
+ * 功能：对应 notification_message 表，按用户维度持久化每一条通知。
+ * 逻辑：delivered_at 为空表示尚未在 WebSocket 上确认收到（重连时用于补发），read_at 为空表示未读。
+ */
 package com.campus.jobagent.modules.notification.entity;
 
 import com.baomidou.mybatisplus.annotation.TableName;

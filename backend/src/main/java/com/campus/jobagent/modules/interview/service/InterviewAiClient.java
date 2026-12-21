@@ -1,3 +1,8 @@
+/*
+ * 【AI 面试训练模块】大模型评分客户端
+ * 功能：调用 OpenAI 兼容的 /chat/completions 接口，用固定提示词要求模型只输出 JSON 评分。
+ * 逻辑：未配置 api-key、请求超时或返回无法解析时返回 Optional.empty，由 InterviewEvaluator 降级到规则评分，保证接口不因外部依赖不可用而失败。
+ */
 package com.campus.jobagent.modules.interview.service;
 
 import com.campus.jobagent.modules.interview.enums.EvaluationSourceType;

@@ -1,3 +1,8 @@
+/*
+ * 【AI 面试训练模块】面试训练 REST 接口
+ * 功能：提供 /api/v1/interviews 下创建训练、历史分页、详情、题目列表、提交答案、单题评分、报告查询 7 个接口。
+ * 逻辑：每个接口用 api.interview.* 权限点控制；学生身份从 JwtPrincipal 取，Service 层再校验数据归属，保证只能看自己的训练。
+ */
 package com.campus.jobagent.modules.interview.controller;
 
 import com.campus.jobagent.common.api.Result;

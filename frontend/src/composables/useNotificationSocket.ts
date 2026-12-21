@@ -1,3 +1,9 @@
+/**
+ * 【实时通信与消息队列模块】通知 WebSocket 客户端
+ * 功能：全局单例的实时通知连接：维护连接状态机、心跳延迟、重连次数，并把收到的通知分发给订阅者。
+ * 逻辑：先申请短期票据再建连接 → 15s 心跳、10s 收不到 PONG 判定超时 → 指数退避重连（上限 30s）→ 收到通知立即 ACK 并按 eventId 去重 → 通过 subscribe 回调交给页面刷新列表。
+ */
+
 import { reactive, readonly } from 'vue'
 
 import { notificationApi } from '@/api/notification'
@@ -46,6 +52,8 @@ function send(payload: object) {
   }
 }
 
+/** 指数退避重连：1s、2s、4s… 上限 30s；用户主动断开时不重连。 */
+
 function scheduleReconnect() {
   if (manuallyClosed || reconnectTimer !== undefined) return
   const delay = Math.min(1000 * 2 ** reconnectAttempt, 30000)
@@ -59,6 +67,8 @@ function scheduleReconnect() {
   }, delay)
 }
 
+/** 心跳：每 15s 发一次 PING，10s 内收不到 PONG 就主动断开，交给重连逻辑处理。 */
+
 function startHeartbeat() {
   clearHeartbeat()
   heartbeatTimer = window.setInterval(() => {
@@ -70,6 +80,8 @@ function startHeartbeat() {
     }, 10000)
   }, 15000)
 }
+
+/** 前端去重：同一 eventId 只处理一次；集合超过 500 条时淘汰最早的一条，避免无限增长。 */
 
 function rememberEvent(eventId: string): boolean {
   if (receivedEventIds.has(eventId)) return false
@@ -109,6 +121,8 @@ function handleMessage(message: NotificationSocketMessage) {
   }
   listeners.forEach((listener) => listener(notification))
 }
+
+/** 建立连接：先取短期票据再拼 ws/wss 地址；generation 用于让旧连接的回调失效，避免重复重连。 */
 
 async function connect() {
   if (socket && [WebSocket.OPEN, WebSocket.CONNECTING].includes(socket.readyState)) return
@@ -168,6 +182,8 @@ async function connect() {
     scheduleReconnect()
   }
 }
+
+/** 主动断开：标记手动关闭并让当前 generation 失效，阻止自动重连。 */
 
 function disconnect() {
   manuallyClosed = true
