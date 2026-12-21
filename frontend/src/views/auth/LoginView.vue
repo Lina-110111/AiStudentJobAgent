@@ -189,7 +189,6 @@ onMounted(loadCaptcha)
 
     <div class="auth-links">
       <RouterLink to="/register">学生注册</RouterLink>
-      <RouterLink to="/">返回首页</RouterLink>
     </div>
   </AuthShell>
 </template>
