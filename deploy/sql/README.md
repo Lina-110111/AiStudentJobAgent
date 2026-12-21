@@ -82,9 +82,14 @@
 
 执行顺序：`27` → `28` →（需要演示数据时，先执行 `17`、`19`）`29`，执行后相关账号重新登录加载菜单。大屏接口 `GET /api/v1/dashboard/realtime/snapshot` 仅对辅导员、院系管理员开放，数据范围由 `DataScopeService` 强制；无数据时返回 0 与空数组，不回退全校演示数据。
 
+## 演示企业与 HR 归属（实习演示数据）
+
+1. `30-demo-companies.sql`：扩充课堂演示企业（互联网/金融/制造/教育等行业），并将演示 HR `hr_demo` 归属到全部演示企业；学生选择任一演示企业提交实习申请后，HR 待办均可按企业范围看到并审批。
+2. 企业按 `company_code` 幂等插入，HR 归属按 `(company_id, user_id)` 唯一键幂等、按 code 关联而不依赖自增 ID；归属段依赖 17 已创建 `hr_demo`，账号未建时空跑不写入。执行后清理企业下拉缓存 `jobagent:job:companies`。
+
 ## Docker Compose 初始化顺序（方案 B：答辩演示优先）
 
-`docker-compose.yml` 默认初始化表结构、基础数据、权限、四角色账号、数据范围与实习演示数据；`29` 大屏行为种子数据仅由可选 override 加载。容器内文件名按字典序执行，因此通过**挂载目标文件名**固定真实依赖顺序，而不是只看源文件编号。
+`docker-compose.yml` 默认初始化表结构、基础数据、权限、四角色账号、数据范围、演示企业与 HR 归属及实习演示数据；`29` 大屏行为种子数据仅由可选 override 加载。容器内文件名按字典序执行，因此通过**挂载目标文件名**固定真实依赖顺序，而不是只看源文件编号。
 
 | 顺序 | 容器内目标文件 | 源文件 | 实际依赖 |
 |---:|---|---|---|
@@ -105,8 +110,9 @@
 | 24 | `25-realtime-notification.sql` | 25 | 通知三表与权限；权限段已做同样列名对齐 |
 | 25 | `26-file-upload.sql` | 26 | `file_record`，文件模块运行依赖 |
 | 26–27 | `27`、`28` | 27、28 | 行为/特征/推荐/幂等表与大屏/推荐/采集权限 |
-| 28（可选） | `29-behavior-demo.sql` | **29** | 依赖 17 账号、19 范围、08 岗位、27 表；仅 demo override |
-| 29 | `30-internship-demo.sql` | **12** | 依赖 19 的学生档案/带班关系、10 的流程定义；放在 20–23 表结构变更后 |
+| 28 | `29-demo-companies.sql` | **30** | 扩充演示企业并将 `hr_demo` 归属到全部演示企业；依赖 17 账号、19 范围，排在 12 演示单之前 |
+| 29（可选） | `29-behavior-demo.sql` | **29** | 依赖 17 账号、19 范围、08 岗位、27 表；仅 demo override |
+| 30 | `30-internship-demo.sql` | **12** | 依赖 19 的学生档案/带班关系、10 的流程定义；放在 20–23 表结构变更后 |
 
 启动方式：
 
@@ -120,7 +126,7 @@ docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d
 
 注意：
 
-- `17` 在 compose 中挂载为 `05z-demo-accounts.sql`；`12` 挂载为 `30-internship-demo.sql`；`19` 保持 `19-demo-scope-data.sql`，位于 17/18 之后、20 之前。源文件名不变，手工执行也应按上述依赖顺序。
+- `17` 在 compose 中挂载为 `05z-demo-accounts.sql`；`30` 挂载为 `29-demo-companies.sql`；`12` 挂载为 `30-internship-demo.sql`；`19` 保持 `19-demo-scope-data.sql`，位于 17/18 之后、20 之前。源文件名不变，手工执行也应按上述依赖顺序。
 - `29` 不进入默认初始化；`docker-compose.demo.yml` 现在只负责追加 `29`。
 - MySQL 官方镜像只在**数据卷为空的首次初始化**执行 `/docker-entrypoint-initdb.d`；已有 `mysql_data` 卷不会重跑。演示机应使用新数据卷；若宿主机端口冲突，在根目录未提交的 `.env` 设置 `MYSQL_HOST_PORT=3308`（仓库默认仍为 3307）。
 - Compose 读取根目录 `.env`（不会自动读取本地 `.env.local`）；至少需要设置 `MYSQL_PASSWORD`、`MYSQL_ROOT_PASSWORD`、`JWT_SECRET`、`APP_SECURITY_HMAC_SECRET`。compose 会把 `MYSQL_USER/MYSQL_PASSWORD` 映射为后端容器的 `DB_USERNAME/DB_PASSWORD`。
