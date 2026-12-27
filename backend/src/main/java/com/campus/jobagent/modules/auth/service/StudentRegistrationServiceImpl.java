@@ -88,9 +88,9 @@ public class StudentRegistrationServiceImpl implements StudentRegistrationServic
             throw new BizException(ResultCode.CONFLICT, "该用户名已被占用");
         }
 
-        String passwordHash;
+        String passwordHash;       //明文变哈希
         try {
-            passwordHash = passwordService.encode(command.password());
+            passwordHash = passwordService.encode(command.password());   //从password()
         } catch (IllegalArgumentException exception) {
             throw new BizException(ResultCode.PARAM_INVALID, exception.getMessage());
         }

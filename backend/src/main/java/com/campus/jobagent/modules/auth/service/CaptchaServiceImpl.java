@@ -32,6 +32,17 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+/**
+ * 图形验证码服务：登录、注册等敏感操作前的人机校验。
+ *
+ * <p>安全设计：</p>
+ * <ul>
+ *   <li>答案只存 HMAC-SHA256 摘要，明文答案不出现在数据库和 Redis；</li>
+ *   <li>3 分钟过期、最多 5 次尝试、验证成功后一次性消费，不能重放；</li>
+ *   <li>Redis 负责快速校验，MySQL 的条件更新是消费状态的权威依据；</li>
+ *   <li>缓存清理放在事务提交之后，避免回滚导致两侧状态不一致。</li>
+ * </ul>
+ */
 @Service
 public class CaptchaServiceImpl implements CaptchaService {
 
@@ -63,6 +74,16 @@ public class CaptchaServiceImpl implements CaptchaService {
         this.clock = clock;
     }
 
+    /**
+     * 生成一次验证码挑战：算术题或按序点选图形。
+     *
+     * <p>数据库与 Redis 各写一份：Redis 用于快速校验，数据库用于持久化和权威消费。</p>
+     *
+     * @param scene       使用场景（登录、注册等），校验时会核对，防止跨场景复用
+     * @param type        验证码类型：MATH 算术 / SEQUENCE 按序点选
+     * @param requesterIp 请求方 IP，仅存摘要，用于安全审计
+     * @return 挑战 ID、题目内容、过期时间；答案不返回给前端
+     */
     @Override
     @Transactional
     public CaptchaChallengeView createChallenge(
@@ -110,6 +131,18 @@ public class CaptchaServiceImpl implements CaptchaService {
                 generated.options());
     }
 
+    /**
+     * 校验答案：优先走 Redis，缓存未命中时回源数据库。
+     *
+     * <p>使用 REQUIRES_NEW 独立事务，并且对 BizException 不回滚：
+     * 即使外层登录失败回滚，「错误次数 +1 / 已消费」这些记录也必须保留，
+     * 否则攻击者可以利用事务回滚无限次尝试。</p>
+     *
+     * @param challengeId 挑战 ID
+     * @param scene       当前场景，必须与创建时一致
+     * @param answer      用户提交的答案
+     * @throws BizException 验证码无效、过期、已使用、场景不匹配或答案错误时抛出
+     */
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = BizException.class)
     public void verify(String challengeId, CaptchaScene scene, String answer) {
@@ -129,6 +162,7 @@ public class CaptchaServiceImpl implements CaptchaService {
             return;
         }
 
+        // 缓存未命中：回源数据库，并做过期、已消费、尝试次数检查
         AuthCaptchaChallenge challenge =
                 challengeMapper.findUsableByChallengeId(challengeId);
         LocalDateTime now = LocalDateTime.now(clock);
@@ -146,6 +180,7 @@ public class CaptchaServiceImpl implements CaptchaService {
         String normalizedAnswer = normalizeAnswer(answer);
         boolean correct = hmacSha256Service.matches(
                 normalizedAnswer, challenge.getAnswerHash());
+        // 条件更新同时记录尝试次数与消费状态，返回 0 说明已被并发请求消费
         int updated = challengeMapper.recordAttempt(challenge.getId(), correct);
         if (updated != 1) {
             throw invalidChallenge();
@@ -155,6 +190,14 @@ public class CaptchaServiceImpl implements CaptchaService {
         }
     }
 
+    /**
+     * 走 Redis 的校验路径：先检查凭证状态，再通过数据库条件更新完成权威消费。
+     *
+     * @param redisKey   缓存键，校验结束后按事务结果清理
+     * @param credential 缓存中的验证码凭证
+     * @param scene      当前场景
+     * @param answer     用户答案
+     */
     private void verifyViaRedis(String redisKey, CaptchaCredential credential,
                                 CaptchaScene scene, String answer) {
         long nowMillis = clock.millis();
@@ -183,6 +226,14 @@ public class CaptchaServiceImpl implements CaptchaService {
         }
     }
 
+    /**
+     * 事务提交后再删除缓存。
+     *
+     * <p>如果提前删除而事务随后回滚，数据库中的「未消费」状态会与缓存不一致，
+     * 可能导致已用过的验证码被再次使用。无事务时则立即删除。</p>
+     *
+     * @param redisKey 待清理的缓存键
+     */
     private void evictAfterCommit(String redisKey) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             cacheService.evict(redisKey);
@@ -196,6 +247,11 @@ public class CaptchaServiceImpl implements CaptchaService {
         });
     }
 
+    /**
+     * 生成算术验证码：20 以内的加减法，SVG 中带随机干扰线。
+     *
+     * @return 题目文本、正确答案和 SVG 图片
+     */
     private GeneratedChallenge generateMathChallenge() {
         int left = secureRandom.nextInt(20) + 1;
         int right = secureRandom.nextInt(20) + 1;
@@ -233,6 +289,11 @@ public class CaptchaServiceImpl implements CaptchaService {
                 List.of());
     }
 
+    /**
+     * 生成按序点选验证码：随机抽 3 个图形作为答案顺序，选项整体打乱。
+     *
+     * @return 提示文案、正确答案（选项 ID 序列）和全部选项
+     */
     private GeneratedChallenge generateSequenceChallenge() {
         List<SequenceShape> answerShapes = new ArrayList<>(sequenceShapes);
         Collections.shuffle(answerShapes, secureRandom);
@@ -267,6 +328,7 @@ public class CaptchaServiceImpl implements CaptchaService {
                 options);
     }
 
+    /** 渲染单个图形选项的 SVG，不依赖外部图片资源 */
     private String renderShapeSvg(SequenceShape shape) {
         String figure = switch (shape.kind()) {
             case "circle" -> "<circle cx=\"36\" cy=\"36\" r=\"22\"/>";
@@ -285,26 +347,32 @@ public class CaptchaServiceImpl implements CaptchaService {
                 + "<g fill=\"" + shape.color() + "\">" + figure + "</g></svg>";
     }
 
+    /** 对可能为空的值计算摘要，空值直接返回 null */
     private String hashNullable(String value) {
         return StringUtils.hasText(value) ? hmacSha256Service.hash(value.trim()) : null;
     }
 
+    /** 读取已尝试次数，兼容历史数据中的 null */
     private int attemptCount(AuthCaptchaChallenge challenge) {
         return challenge.getAttemptCount() == null ? 0 : challenge.getAttemptCount();
     }
 
+    /** 读取允许的最大尝试次数，缺省为 5 次 */
     private int maxAttempts(AuthCaptchaChallenge challenge) {
         return challenge.getMaxAttempts() == null ? MAX_ATTEMPTS : challenge.getMaxAttempts();
     }
 
+    /** 答案归一化：去空白、转小写，避免大小写或空格差异造成误判 */
     private String normalizeAnswer(String answer) {
         return answer.trim().replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
     }
 
+    /** 验证码不可用时的统一异常，不区分具体原因，减少被探测的信息 */
     private BizException invalidChallenge() {
         return new BizException(ResultCode.CONFLICT, "验证码无效、已过期或已使用");
     }
 
+    /** 生成后的挑战内容：题目、答案（仅存摘要）、图片与选项 */
     private record GeneratedChallenge(
             String prompt,
             String answer,
@@ -313,6 +381,7 @@ public class CaptchaServiceImpl implements CaptchaService {
     ) {
     }
 
+    /** 点选验证码使用的图形定义 */
     private record SequenceShape(
             String id,
             String accessibleName,

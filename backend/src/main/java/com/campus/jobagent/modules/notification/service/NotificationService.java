@@ -29,6 +29,15 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
+/**
+ * 通知领域服务：通知的写入端（Outbox）与查询端（列表、未读、补发、已读）。
+ *
+ * <p>两张表分工：</p>
+ * <ul>
+ *   <li>notification_message：用户可见的通知本体，记录 delivered_at（是否送达）与 read_at（是否已读）；</li>
+ *   <li>notification_outbox：待投递到 Kafka 的消息，记录状态、重试次数与租约。</li>
+ * </ul>
+ */
 @Service
 public class NotificationService {
 
@@ -49,8 +58,16 @@ public class NotificationService {
     }
 
     /**
-     * 与调用方业务处于同一事务：通知和 Outbox 要么同时提交，要么同时回滚。
+     * 创建通知：与调用方业务处于同一事务，通知和 Outbox 要么同时提交，要么同时回滚。
      * Kafka 的实际发送由调度器异步完成，Broker 故障不会阻断业务请求。
+     *
+     * @param recipientId      接收人用户 ID
+     * @param notificationType 通知类型，如 INTERVIEW_FINISHED
+     * @param title            标题
+     * @param content          正文
+     * @param bizType          关联业务类型，用于前端跳转
+     * @param bizId            关联业务 ID
+     * @return 事件 ID（eventId），贯穿 Outbox、Kafka 与客户端 ACK
      */
     @Transactional
     public String create(Long recipientId, String notificationType, String title, String content,
@@ -112,7 +129,13 @@ public class NotificationService {
         return count == null ? 0 : count;
     }
 
-    /** 待补发列表：delivered_at 为空说明客户端还没确认收到，WebSocket 重连后按时间顺序补发。 */
+    /**
+     * 待补发列表：delivered_at 为空说明客户端还没确认收到，WebSocket 重连后按时间顺序补发。
+     *
+     * @param recipientId 接收人
+     * @param limit       最大返回条数，限制在 1—200
+     * @return 需要重新推送的事件列表
+     */
     @Transactional(readOnly = true)
     public List<NotificationEvent> listPendingDelivery(Long recipientId, int limit) {
         int safeLimit = Math.min(200, Math.max(1, limit));
@@ -177,7 +200,12 @@ public class NotificationService {
                 oldest == null ? null : oldest.getCreatedAt());
     }
 
-    /** 失败重投：把 FAILED 的记录重置为 PENDING（清空重试次数、租约与错误信息），交给调度器重新发送。 */
+    /**
+     * 失败重投：把 FAILED 的记录重置为 PENDING（清空重试次数、租约与错误信息），交给调度器重新发送。
+     *
+     * @param limit 单次最多恢复多少条，防止一次性把大量失败消息打回 Broker
+     * @return 实际恢复的记录数
+     */
     @Transactional
     public int retryFailed(int limit) {
         int safeLimit = Math.min(200, Math.max(1, limit));
@@ -200,12 +228,18 @@ public class NotificationService {
         return recovered;
     }
 
+    /** 按状态统计 Outbox 记录数 */
     private long countOutbox(OutboxStatus status) {
         Long count = outboxMapper.selectCount(Wrappers.<NotificationOutbox>lambdaQuery()
                 .eq(NotificationOutbox::getStatus, status));
         return count == null ? 0 : count;
     }
 
+    /**
+     * 归属校验：通知必须属于当前用户，防止通过 eventId 操作他人的通知。
+     *
+     * @throws BizException 通知不存在或不属于该用户时抛出 404
+     */
     private void requireOwned(String eventId, Long recipientId) {
         NotificationMessage owned = messageMapper.selectOne(Wrappers.<NotificationMessage>lambdaQuery()
                 .eq(NotificationMessage::getEventId, eventId)
@@ -216,6 +250,7 @@ public class NotificationService {
         }
     }
 
+    /** 把通知事件序列化为 Outbox 的消息体 */
     private String serialize(NotificationEvent event) {
         try {
             return objectMapper.writeValueAsString(event);
@@ -224,12 +259,14 @@ public class NotificationService {
         }
     }
 
+    /** 通知实体转前端视图 */
     private NotificationView toView(NotificationMessage message) {
         return new NotificationView(message.getId(), message.getEventId(), message.getNotificationType(),
                 message.getTitle(), message.getContent(), message.getBizType(), message.getBizId(),
                 message.getDeliveredAt(), message.getReadAt(), message.getCreatedAt());
     }
 
+    /** 通知实体转为补发事件，保持与 Kafka 消息一致的结构 */
     private NotificationEvent toEvent(NotificationMessage message) {
         return new NotificationEvent(message.getEventId(), message.getRecipientId(),
                 message.getNotificationType(), message.getTitle(), message.getContent(),

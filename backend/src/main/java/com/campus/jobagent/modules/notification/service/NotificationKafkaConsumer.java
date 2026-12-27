@@ -24,6 +24,14 @@ import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 
+/**
+ * 通知的 Kafka 消费者：负责把投递到 Broker 的消息推给本机在线连接。
+ *
+ * <p>groupId 带实例 ID（notification-broadcast-{instanceId}），因此每个后端实例都是一个独立消费组，
+ * 同一条消息会被每个实例各消费一次——这正是「广播到各实例、再由实例推自己的连接」的实现方式。</p>
+ *
+ * <p>可靠性：消费日志唯一键保证幂等；位点手动提交；推送前由注册表复核登录会话。</p>
+ */
 @Component
 public class NotificationKafkaConsumer {
 
@@ -46,6 +54,22 @@ public class NotificationKafkaConsumer {
         this.consumerName = consumerName;
     }
 
+    /**
+     * 消费一条通知事件。
+     *
+     * <p>处理顺序：</p>
+     * <ol>
+     *   <li>反序列化并校验 eventId、recipientId 与分区键一致（保证同一用户的消息有序）；</li>
+     *   <li>插入消费日志做幂等，唯一键冲突说明重复投递，直接 ACK 丢弃；</li>
+     *   <li>调用注册表推送给本机在线连接；</li>
+     *   <li>手动提交位点；用户离线也确认，因为消息已落库，重连时会按未确认列表补发。</li>
+     * </ol>
+     *
+     * @param payload        消息体（NotificationEvent 的 JSON）
+     * @param partitionKey   分区键，必须等于 recipientId
+     * @param acknowledgment 手动 ACK 句柄
+     * @throws Exception 消息格式非法时抛出，交由 Kafka 错误处理与重试机制处理
+     */
     @KafkaListener(
             topics = "${app.notification.kafka.topic:jobagent.notification}",
             groupId = "${app.notification.kafka.consumer-group-prefix:notification-broadcast-}${app.instance-id:local}",

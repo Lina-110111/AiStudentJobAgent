@@ -55,10 +55,14 @@ import java.util.stream.Collectors;
 
 /**
  * AI 面试训练业务实现。所有查询都限定为当前登录学生本人数据。
+ *
+ * <p>核心流程：创建场次并生成题目 → 学生逐题作答 → 单题评分（AI 优先、规则兜底）→
+ * 全部作答且全部评分后自动置为 FINISHED 并发送通知。</p>
  */
 @Service
 public class InterviewServiceImpl implements InterviewService {
 
+    /** 前端未指定题目数量时的默认题数 */
     private static final int DEFAULT_QUESTION_COUNT = 5;
 
     private final InterviewSessionMapper sessionMapper;
@@ -101,6 +105,7 @@ public class InterviewServiceImpl implements InterviewService {
     public SessionView createSession(CreateSessionRequest request, JwtPrincipal principal) {
         InterviewSceneType sceneType = parseSceneType(request.sceneType());
         int expected = request.questionCount() == null ? DEFAULT_QUESTION_COUNT : request.questionCount();
+        // 传了 jobId 就校验岗位可见性并取岗位名，保证训练与真实岗位关联
         JobReferenceView job = request.jobId() == null
                 ? null
                 : jobReferenceQueryService.requireVisibleJob(request.jobId(), principal);
@@ -133,6 +138,13 @@ public class InterviewServiceImpl implements InterviewService {
         return toView(session);
     }
 
+    /**
+     * 查询单个场次详情。
+     *
+     * @param sessionId 场次 ID
+     * @param principal 当前登录用户
+     * @return 场次视图；不存在返回 404，非本人返回 403
+     */
     @Override
     public SessionView getSession(Long sessionId, JwtPrincipal principal) {
         return toView(requireSession(sessionId, principal));
@@ -170,11 +182,13 @@ public class InterviewServiceImpl implements InterviewService {
         if (session.getStatus() != InterviewStatus.IN_PROGRESS) {
             throw new BizException(ResultCode.CONFLICT, "当前训练已结束，不能继续作答");
         }
+        // 题目必须属于当前场次，防止把答案写到其他场次的题目上
         InterviewQuestion question = questionMapper.selectById(request.questionId());
         if (question == null || !sessionId.equals(question.getSessionId())) {
             throw new BizException(ResultCode.NOT_FOUND, "面试问题不存在");
         }
 
+        // 按 (question_id, user_id) 查询：有则更新实现幂等，无则插入
         InterviewAnswer answer = answerMapper.selectOne(
                 Wrappers.<InterviewAnswer>lambdaQuery()
                         .eq(InterviewAnswer::getQuestionId, question.getId())
@@ -190,6 +204,7 @@ public class InterviewServiceImpl implements InterviewService {
         } else {
             answer.setAnswerContent(request.answerContent().trim());
             answerMapper.updateById(answer);
+            // 答案变了，旧评分已失效，删除后允许重新评分
             evaluationMapper.delete(Wrappers.<InterviewEvaluation>lambdaQuery()
                     .eq(InterviewEvaluation::getAnswerId, answer.getId()));
         }
@@ -202,6 +217,7 @@ public class InterviewServiceImpl implements InterviewService {
     @Transactional
     public EvaluationView evaluate(Long sessionId, EvaluateRequest request, JwtPrincipal principal) {
         InterviewSession session = requireSession(sessionId, principal);
+        // 回答必须属于该场次且属于本人，双重校验防越权评分
         InterviewAnswer answer = answerMapper.selectById(request.answerId());
         if (answer == null || !sessionId.equals(answer.getSessionId())
                 || !principal.userId().equals(answer.getUserId())) {
@@ -399,6 +415,7 @@ public class InterviewServiceImpl implements InterviewService {
         Long evaluatedTotal = evaluationMapper.selectCount(
                 Wrappers.<InterviewEvaluation>lambdaQuery()
                         .eq(InterviewEvaluation::getSessionId, session.getId()));
+        // 只有“题目数 = 作答数 = 评分数”才算完成，且只通知一次
         if (session.getStatus() != InterviewStatus.FINISHED
                 && questionTotal.equals(answeredTotal) && questionTotal.equals(evaluatedTotal)) {
             session.setStatus(InterviewStatus.FINISHED);
@@ -423,6 +440,12 @@ public class InterviewServiceImpl implements InterviewService {
         return session;
     }
 
+    /**
+     * 解析场景类型，非法值统一转成参数异常，而不是让枚举转换异常直接暴露给前端。
+     *
+     * @param sceneType 场景字符串，忽略大小写
+     * @return 场景枚举：TECH 技术岗 / MANAGEMENT 管理岗 / COMPREHENSIVE 综合素质
+     */
     private InterviewSceneType parseSceneType(String sceneType) {
         try {
             return InterviewSceneType.valueOf(sceneType.trim().toUpperCase());
@@ -432,6 +455,12 @@ public class InterviewServiceImpl implements InterviewService {
         }
     }
 
+    /**
+     * 解析训练状态筛选条件。
+     *
+     * @param status 状态字符串，忽略大小写
+     * @return 状态枚举：IN_PROGRESS / FINISHED / ABORTED
+     */
     private InterviewStatus parseStatus(String status) {
         try {
             return InterviewStatus.valueOf(status.trim().toUpperCase());
@@ -441,6 +470,13 @@ public class InterviewServiceImpl implements InterviewService {
         }
     }
 
+    /**
+     * 计算平均分，保留两位小数。
+     *
+     * @param sum   分数总和
+     * @param count 已评分数量
+     * @return 平均分；一条评分都没有时返回 null，避免展示 0 分误导
+     */
     private BigDecimal average(BigDecimal sum, int count) {
         if (count == 0) {
             return null;
@@ -448,6 +484,7 @@ public class InterviewServiceImpl implements InterviewService {
         return sum.divide(BigDecimal.valueOf(count), 2, RoundingMode.HALF_UP);
     }
 
+    /** 场次实体转视图 */
     private SessionView toView(InterviewSession session) {
         return new SessionView(
                 session.getId(),
@@ -462,6 +499,7 @@ public class InterviewServiceImpl implements InterviewService {
                 session.getCreatedAt());
     }
 
+    /** 评分实体转视图 */
     private EvaluationView toView(InterviewEvaluation evaluation) {
         return new EvaluationView(
                 evaluation.getId(),

@@ -26,13 +26,13 @@ public class SmtpEmailCodeSender implements EmailCodeSender {
             mail.setTo(message.email());
             mail.setSubject(SUBJECT);
             mail.setText(buildContent(message));
-            mailSender.send(mail);
+            mailSender.send(mail);         //调用 SMTP 发送
         } catch (MailException exception) {
             throw new EmailDeliveryUnavailableException("邮件发送服务暂不可用");
         }
     }
 
-    private String buildContent(EmailCodeMessage message) {
+    private String buildContent(EmailCodeMessage message) {   //生成验证码邮件文案
         String purpose = switch (message.purpose()) {
             case REGISTER -> "注册账号";
             case PASSWORD_RESET -> "重置密码";

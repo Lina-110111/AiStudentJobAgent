@@ -32,11 +32,27 @@ public class LoginSessionValidator {
         this.rolePermissionQueryService = rolePermissionQueryService;
     }
 
-    public Optional<AuthenticatedLoginSession> validate(Long expectedUserId, String jtiHash) {
+    /**
+     * 校验「这个令牌对应的会话现在是否仍然有效」，是 JWT 之外的第二道关卡。
+     *
+     * <p>依次检查四件事：</p>
+     * <ol>
+     *   <li>按 jti 摘要能找到未过期、未撤销的 TokenSession，且会话属于该用户；</li>
+     *   <li>用户账号存在且状态为启用（status=1）；</li>
+     *   <li>用户至少拥有一个角色；</li>
+     *   <li>读取该用户当前的权限码，供后续授权使用。</li>
+     * </ol>
+     *
+     * @param expectedUserId JWT 中声明的用户 ID
+     * @param jtiHash        JWT 中 jti 的 HMAC-SHA256 摘要
+     * @return 校验通过时返回服务端会话；任一条件不满足返回 Optional.empty()
+     */
+    public Optional<AuthenticatedLoginSession> validate(Long expectedUserId, String jtiHash) { //鉴权
         if (expectedUserId == null || expectedUserId <= 0) {
             return Optional.empty();
         }
 
+        // 会话必须同时满足「jti 匹配 + 属于该用户」，防止把别人的会话套到自己令牌上
         TokenSessionView session = tokenSessionService.findActiveByJtiHash(jtiHash)
                 .filter(active -> expectedUserId.equals(active.userId()))
                 .orElse(null);
@@ -44,6 +60,7 @@ public class LoginSessionValidator {
             return Optional.empty();
         }
 
+        // 即便利器和会话都有效，被停用的账号也会在这里被拦下
         UserAccountView user = userQueryService.findById(expectedUserId)
                 .filter(account -> Integer.valueOf(1).equals(account.status()))
                 .orElse(null);

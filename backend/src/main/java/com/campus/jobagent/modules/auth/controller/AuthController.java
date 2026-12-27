@@ -72,7 +72,7 @@ public class AuthController {
         this.rateLimiter = rateLimiter;
     }
 
-    @PostMapping("/captcha")
+    @PostMapping("/captcha")   //生成图形验证码
     public Result<CaptchaChallengeView> captcha(
             @Valid @RequestBody CaptchaRequest request,
             HttpServletRequest servletRequest) {
@@ -86,7 +86,7 @@ public class AuthController {
                 clientIp));
     }
 
-    @PostMapping("/email-code")
+    @PostMapping("/email-code")   //发送邮箱验证码
     public Result<EmailCodeIssueResult> emailCode(
             @Valid @RequestBody EmailCodeRequest request,
             HttpServletRequest servletRequest) {
@@ -110,7 +110,7 @@ public class AuthController {
                 clientIp));
     }
 
-    @PostMapping("/register")
+    @PostMapping("/register")   //注册
     public Result<RegisterResultView> register(
             @Valid @RequestBody RegisterRequest request,
             HttpServletRequest servletRequest) {
@@ -160,7 +160,7 @@ public class AuthController {
         return Result.ok(currentUserService.getCurrentUser(principal.userId()));
     }
 
-    @PutMapping("/password")
+    @PutMapping("/password")   //改密，校验旧密码
     public Result<Void> changePassword(
             @Valid @RequestBody ChangePasswordRequest request,
             Authentication authentication,

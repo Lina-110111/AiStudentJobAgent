@@ -17,8 +17,17 @@ import java.util.List;
 @Component
 public class InterviewQuestionGenerator {
 
+    /** 未指定岗位时使用的占位词 */
     private static final String DEFAULT_POSITION = "目标";
 
+    /**
+     * 按场景取题。
+     *
+     * @param sceneType 场景：TECH 技术岗 / MANAGEMENT 管理岗 / COMPREHENSIVE 综合素质
+     * @param position  岗位名，会拼进题干；为空时使用「目标」
+     * @param count     需要的题目数量，超过题库规模时按题库实际数量返回
+     * @return 题目文本列表，顺序固定，题号由调用方编排
+     */
     public List<String> generate(InterviewSceneType sceneType, String position, int count) {
         String target = position == null || position.isBlank() ? DEFAULT_POSITION : position.trim();
         List<String> pool = switch (sceneType) {
@@ -33,6 +42,7 @@ public class InterviewQuestionGenerator {
         return result;
     }
 
+    /** 技术岗题库：项目经历、技术难点、质量管理、协作分歧、学习能力等 */
     private List<String> techQuestions(String position) {
         return List.of(
                 "请用两分钟做一个自我介绍，并说明你为什么适合" + position + "岗位。",
@@ -46,6 +56,7 @@ public class InterviewQuestionGenerator {
         );
     }
 
+    /** 管理岗题库：组织协调、人员管理、优先级、绩效反馈、向上沟通等 */
     private List<String> managementQuestions(String position) {
         return List.of(
                 "请用两分钟做一个自我介绍，并说明你为什么适合" + position + "方向的管理工作。",
@@ -59,6 +70,7 @@ public class InterviewQuestionGenerator {
         );
     }
 
+    /** 综合素质题库：自我认知、抗压、时间管理、合作、职业规划等 */
     private List<String> comprehensiveQuestions(String position) {
         return List.of(
                 "请用两分钟做一个自我介绍。",
